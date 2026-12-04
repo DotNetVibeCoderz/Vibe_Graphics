@@ -1,0 +1,165 @@
+@using System.Globalization
+@inject NavigationManager Nav
+
+@* Blitz.Net Game & Animation Gallery (web). Pick a demo, play it live, read the code that is running.
+   Made by Gravicode Studios, led by Kang Fadhil. *@
+
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="wordmark">
+                <svg viewBox="0 0 15 24" width="15" height="24" aria-hidden="true"><path d="M9 0 0 13h7L4 24 15 9H8l4-9z" /></svg>
+                <span>BLITZ.NET</span>
+            </div>
+            <div class="subtitle">@(_id ? "Galeri Game & Animasi" : "Game & Animation Gallery")</div>
+        </div>
+        <input class="search" type="search" placeholder="@(_id ? "Cari demo" : "Search demos")" aria-label="@(_id ? "Cari demo" : "Search demos")"
+               @bind="_query" @bind:event="oninput" />
+        <nav class="demo-list" aria-label="Demos">
+            @foreach (var demo in Filtered)
+            {
+                <button class="demo @(demo == _current ? "selected" : "")" style="--stripe: @CategoryColor(demo.Category)"
+                        aria-current="@(demo == _current ? "page" : null)" @onclick="() => Select(demo)">
+                    <span class="demo-title">@demo.GetTitle(_id)</span>
+                    <span class="demo-cat">@demo.Category.ToUpperInvariant()@(demo.RunsInBrowser ? "" : " · DESKTOP")</span>
+                </button>
+            }
+            @if (!Filtered.Any())
+            {
+                <p class="empty">@(_id ? "Tidak ada demo yang cocok. Coba kata lain, misalnya \"cahaya\" atau \"ECS\"." : "No demo matches. Try another word, like \"light\" or \"ECS\".")</p>
+            }
+        </nav>
+        <footer class="credit">@(_id ? "Dibuat oleh Gravicode Studios" : "Made by Gravicode Studios")<br />@(_id ? "dipimpin oleh Kang Fadhil" : "led by Kang Fadhil")</footer>
+    </aside>
+
+    <main class="main">
+        @if (_current is { } d)
+        {
+            <header class="head">
+                <div class="head-top">
+                    <span class="eyebrow" style="color: @CategoryColor(d.Category)">@d.Category.ToUpperInvariant()</span>
+                    <div class="actions">
+                        <div class="seg" role="group" aria-label="Language">
+                            <button class="@(!_id ? "on" : "")" @onclick="() => SetLang(false)">EN</button>
+                            <button class="@(_id ? "on" : "")" @onclick="() => SetLang(true)">ID</button>
+                        </div>
+                        <button @onclick="TogglePause">@(_running ? (_id ? "Jeda" : "Pause") : (_id ? "Lanjut" : "Resume"))</button>
+                        <button @onclick="() => Select(d)">@(_id ? "Ulangi" : "Restart")</button>
+                    </div>
+                </div>
+                <h1>@d.GetTitle(_id)</h1>
+                <p class="desc">@d.GetDescription(_id)</p>
+            </header>
+
+            <section class="cartridge" aria-label="@(_id ? "Demo langsung" : "Live demo")">
+                <span class="live">● LIVE</span>
+                <div class="frame">
+                    @if (d.RunsInBrowser)
+                    {
+                        <BlitzCanvas Game="_game" Running="_running" Class="viewport" AfterFrame="OnFrame" AudioRender="RenderAudio" />
+                    }
+                    else
+                    {
+                        <div class="viewport desktop-only">
+                            <p>@(_id ? "Demo ini memakai modul native (Rust) atau jaringan, jadi hanya berjalan di galeri desktop." : "This demo uses native (Rust) modules or networking, so it only runs in the desktop gallery.")</p>
+                            <code>dotnet run --project samples/Blitz.Net.Gallery.Avalonia -- --demo @d.Id</code>
+                        </div>
+                    }
+                    <div class="strip">
+                        <div class="ruler">
+                            @for (int px = 0; px < 640; px += 160)
+                            {
+                                <span style="left: @((px / 640.0 * 100).ToString(CultureInfo.InvariantCulture))%">@px</span>
+                            }
+                        </div>
+                        <div class="readout">
+                            <strong>@_fps.ToString("0", CultureInfo.InvariantCulture) FPS</strong>
+                            <span>@_ms.ToString("0.0", CultureInfo.InvariantCulture) ms · @_draws draws</span>
+                            <span class="res">@(_game?.Width ?? 640)×@(_game?.Height ?? 360)</span>
+                        </div>
+                        <svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true">
+                            <line x1="0" x2="120" y1="17" y2="17" class="budget" />
+                            <polyline points="@_spark" />
+                        </svg>
+                    </div>
+                </div>
+            </section>
+
+            <div class="below">
+                <p class="controls"><span>@(_id ? "KONTROL" : "CONTROLS")</span> @d.GetControls(_id)</p>
+                <ul class="chips">
+                    @foreach (var f in d.Features) { <li>@f</li> }
+                </ul>
+            </div>
+        }
+    </main>
+
+    <section class="code" aria-label="@(_id ? "Kode sumber" : "Source code")">
+        <div class="code-head">
+            <span>@(_id ? "KODE SUMBER" : "SOURCE") · @_current?.SourceFile</span>
+        </div>
+        <pre><code>@foreach (var (kind, text) in _tokens) {<span class="t-@kind.ToString().ToLowerInvariant()">@text</span>}</code></pre>
+    </section>
+</div>
+
+@code {
+    private DemoInfo? _current;
+    private Game? _game;
+    private bool _id, _running = true;
+    private string _query = "";
+    private List<(TokenKind, string)> _tokens = [];
+    private double _fps, _ms;
+    private int _draws, _frames;
+    private string _spark = "";
+
+    private IEnumerable<DemoInfo> Filtered => DemoCatalog.All
+        .Where(d => _query.Length == 0 || (d.Title + d.TitleId + d.Category + string.Join(' ', d.Features)).Contains(_query, StringComparison.OrdinalIgnoreCase))
+        .OrderBy(d => d.Category).ThenBy(d => d.Title);
+
+    protected override void OnInitialized()
+    {
+        var uri = new Uri(Nav.Uri);
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        _id = query["lang"] == "id";
+        Select(DemoCatalog.Find(query["demo"] ?? "") ?? DemoCatalog.All[0]);
+    }
+
+    private void Select(DemoInfo demo)
+    {
+        var old = _game;
+        _current = demo;
+        _game = demo.RunsInBrowser ? demo.Create() : null;
+        _running = true;
+        _tokens = CodeHighlighter.Tokenize(DemoCatalog.GetSource(demo));
+        old?.Dispose();
+    }
+
+    // Web Audio pulls samples here; demos without sound (or while paused) produce silence.
+    private void RenderAudio(Span<float> samples)
+    {
+        if (_running && _game is IAudioDemo audible) audible.Mixer.Render(samples);
+        else samples.Clear();
+    }
+
+    private void SetLang(bool id) => _id = id;
+    private void TogglePause() => _running = !_running;
+
+    // Called every frame by BlitzCanvas; the strip refreshes 6 times a second to keep re-rendering cheap.
+    private void OnFrame(Game game)
+    {
+        if (++_frames % 10 != 0) return;
+        _fps = game.Stats.Fps; _ms = game.Stats.AverageFrameMs; _draws = game.Stats.DrawCalls;
+        var hist = game.Stats.History.ToArray();
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < hist.Length; i++)
+            sb.Append(CultureInfo.InvariantCulture, $"{i:0},{34 - Math.Min(hist[i], 33.3) / 33.3 * 34:0.0} ");
+        _spark = sb.ToString();
+        StateHasChanged();
+    }
+
+    private static string CategoryColor(string c) => c switch
+    {
+        "Rendering" => "#FF8A5B", "Effects" => "#FF5FA2", "World" => "#7BD88F", "Animation" => "#B58CFF", "ECS" => "#5EE6D0",
+        "Physics" => "#6CB4FF", "AI" => "#FFC400", "Audio" => "#F2E36B", "Networking" => "#9AE3FF", _ => "#9C97C4",
+    };
+}

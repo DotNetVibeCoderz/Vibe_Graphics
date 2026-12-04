@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Gravicode Studios (led by Kang Fadhil)",
+  "classifications": [
+    "Game",
+    "Blitz.Net",
+    "Server",
+    "Networking",
+    "Console"
+  ],
+  "identity": "Blitz.Net.Templates.Server",
+  "groupIdentity": "Blitz.Net.Server",
+  "name": "Blitz.Net Dedicated Server",
+  "description": "A headless dedicated game server: UDP transport, reliable and unreliable channels, a fixed tick loop and a tiny echo/broadcast protocol. Native AOT friendly for Docker and Linux hosts.",
+  "shortName": "blitz-server",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "BlitzGame",
+  "preferNameDirectory": true,
+  "symbols": {
+    "BlitzVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.1.0",
+      "replaces": "BLITZ_VERSION",
+      "description": "The Blitz.Net package version to reference."
+    }
+  }
+}

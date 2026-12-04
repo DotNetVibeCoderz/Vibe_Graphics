@@ -1,0 +1,7 @@
+@* The whole page is the game. BlitzCanvas drives the frame loop with requestAnimationFrame,
+   forwards keyboard, mouse and touch, and scales the framebuffer to fit. *@
+<BlitzCanvas Game="_game" Class="game" />
+
+@code {
+    private readonly MainGame _game = new();
+}

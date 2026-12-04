@@ -1,0 +1,38 @@
+<Project>
+  <!--
+    Builds the Rust crate (native/blitz_native) with cargo and ships the resulting library:
+      * copied next to the assembly (and, through project references, into tests and samples);
+      * packed into the nupkg under runtimes/<rid>/native.
+    Skip the cargo step with -p:SkipNativeBuild=true (CI legs without Rust, or when a prebuilt binary is used).
+    Prebuilt binaries for other RIDs placed in native/runtimes/<rid>/native/ are packed as well.
+  -->
+  <PropertyGroup>
+    <BlitzNativeCrateDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'blitz_native'))</BlitzNativeCrateDir>
+    <BlitzNativeRuntimesDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'runtimes'))</BlitzNativeRuntimesDir>
+    <BlitzNativeHostRid Condition="'$(BlitzNativeHostRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</BlitzNativeHostRid>
+    <BlitzNativeHostRid Condition="'$(BlitzNativeHostRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</BlitzNativeHostRid>
+    <BlitzNativeFileName Condition="$([MSBuild]::IsOSPlatform('Windows'))">blitz_native.dll</BlitzNativeFileName>
+    <BlitzNativeFileName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libblitz_native.dylib</BlitzNativeFileName>
+    <BlitzNativeFileName Condition="'$(BlitzNativeFileName)' == ''">libblitz_native.so</BlitzNativeFileName>
+    <BlitzNativeBuiltPath>$(BlitzNativeCrateDir)target$([System.IO.Path]::DirectorySeparatorChar)release$([System.IO.Path]::DirectorySeparatorChar)$(BlitzNativeFileName)</BlitzNativeBuiltPath>
+  </PropertyGroup>
+
+  <Target Name="BlitzBuildNativeRust" BeforeTargets="AssignTargetPaths" Condition="'$(SkipNativeBuild)' != 'true'">
+    <Exec Command="cargo --version" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_BlitzCargoExitCode" />
+    </Exec>
+    <Message Condition="'$(_BlitzCargoExitCode)' != '0'" Importance="high"
+             Text="Blitz.Net.Native: cargo was not found, skipping the Rust build. Native backends will be unavailable unless a prebuilt $(BlitzNativeFileName) is supplied (BlitzNative.IsAvailable reports this at run time)." />
+    <Exec Condition="'$(_BlitzCargoExitCode)' == '0'" Command="cargo build --release" WorkingDirectory="$(BlitzNativeCrateDir)" />
+  </Target>
+
+  <Target Name="BlitzIncludeNativeBinary" BeforeTargets="AssignTargetPaths" AfterTargets="BlitzBuildNativeRust">
+    <ItemGroup>
+      <None Include="$(BlitzNativeBuiltPath)" Condition="Exists('$(BlitzNativeBuiltPath)')"
+            Link="$(BlitzNativeFileName)" CopyToOutputDirectory="PreserveNewest" Visible="false"
+            Pack="true" PackagePath="runtimes/$(BlitzNativeHostRid)/native/" />
+      <None Include="$(BlitzNativeRuntimesDir)**/native/*" Exclude="$(BlitzNativeRuntimesDir)$(BlitzNativeHostRid)/**"
+            CopyToOutputDirectory="Never" Visible="false" Pack="true" PackagePath="runtimes/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

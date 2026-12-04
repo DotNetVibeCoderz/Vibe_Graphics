@@ -1,0 +1,100 @@
+@using System.Runtime.Versioning
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<canvas @ref="_canvas" id="@_id" tabindex="0" class="blitz-canvas @Class"
+        style="image-rendering: pixelated; image-rendering: crisp-edges; outline: none; touch-action: none; object-fit: @(Fit ? "contain" : "fill"); background: #000; @Style"
+        width="@(Game?.Width ?? 640)" height="@(Game?.Height ?? 360)"></canvas>
+
+@code {
+    private ElementReference _canvas;
+    private readonly string _id = "blitz-" + Guid.NewGuid().ToString("N")[..8];
+    private DotNetObjectReference<BlitzCanvas>? _ref;
+    private IJSObjectReference? _module;
+    private Game? _started;
+    private float[] _audioBuffer = [];
+
+    /// <summary>The game to run. Changing it switches games without recreating the canvas.</summary>
+    [Parameter] public Game? Game { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+    /// <summary>Letterbox the framebuffer inside the element (CSS object-fit: contain).</summary>
+    [Parameter] public bool Fit { get; set; } = true;
+    [Parameter] public bool AutoFocus { get; set; } = true;
+    /// <summary>While false the loop is paused.</summary>
+    [Parameter] public bool Running { get; set; } = true;
+    /// <summary>Optional audio source: fills interleaved stereo float samples at <see cref="AudioSampleRate"/>.</summary>
+    [Parameter] public Action<Span<float>>? AudioRender { get; set; }
+    [Parameter] public int AudioSampleRate { get; set; } = 48000;
+    /// <summary>Raised after each frame (e.g. to refresh UI showing game stats).</summary>
+    [Parameter] public EventCallback<Game> OnTick { get; set; }
+    /// <summary>Called every frame synchronously after the tick; cheaper than <see cref="OnTick"/> (no re-render).</summary>
+    [Parameter] public Action<Game>? AfterFrame { get; set; }
+
+    private bool _running = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!OperatingSystem.IsBrowser()) return;
+        if (firstRender)
+        {
+            await BlitzInterop.EnsureImportedAsync();
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Blitz.Net.Blazor/blitz.js");
+            _ref = DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("start", _id, _canvas, _ref, Fit, AutoFocus);
+            if (AudioRender != null) await _module.InvokeVoidAsync("startAudio", _id, AudioSampleRate, 2048);
+            _started = Game;
+        }
+        if (_module != null && _running != Running)
+        {
+            _running = Running;
+            await _module.InvokeVoidAsync("setRunning", _id, Running);
+        }
+    }
+
+    [JSInvokable]
+    public void OnFrame(double dtMs)
+    {
+        var game = Game;
+        if (game == null) return;
+        game.Tick(dtMs / 1000.0);
+        if (OperatingSystem.IsBrowser()) BlitzInterop.Present(_id, game.Framebuffer);
+        AfterFrame?.Invoke(game);
+        if (OnTick.HasDelegate) _ = OnTick.InvokeAsync(game);
+    }
+
+    [JSInvokable] public void OnKey(string code, bool down) { var k = Blitz.Net.Blazor.KeyCodes.Map(code); if (k != Blitz.Net.Input.Keys.None) Game?.Input.SetKey(k, down); }
+    [JSInvokable] public void OnText(string text) => Game?.Input.AddText(text);
+    [JSInvokable] public void OnWheel(float delta) => Game?.Input.AddWheel(delta);
+    [JSInvokable] public void OnBlur() => Game?.Input.ReleaseAll();
+
+    [JSInvokable]
+    public void OnPointer(float x, float y, int button, bool down)
+    {
+        var input = Game?.Input;
+        if (input == null) return;
+        input.SetMousePosition(new System.Numerics.Vector2(x, y));
+        if (button is >= 0 and <= 2)
+        {
+            var b = button switch { 0 => Blitz.Net.Input.MouseButton.Left, 1 => Blitz.Net.Input.MouseButton.Middle, _ => Blitz.Net.Input.MouseButton.Right };
+            input.SetMouseButton(b, down);
+        }
+    }
+
+    [JSInvokable]
+    public void OnAudio(int frames)
+    {
+        if (AudioRender == null || !OperatingSystem.IsBrowser()) return;
+        if (_audioBuffer.Length != frames * 2) _audioBuffer = new float[frames * 2];
+        AudioRender(_audioBuffer);
+        BlitzInterop.WriteAudio(_id, _audioBuffer);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (_module != null) { await _module.InvokeVoidAsync("stop", _id); await _module.DisposeAsync(); } }
+        catch (JSDisconnectedException) { }
+        _ref?.Dispose();
+    }
+}

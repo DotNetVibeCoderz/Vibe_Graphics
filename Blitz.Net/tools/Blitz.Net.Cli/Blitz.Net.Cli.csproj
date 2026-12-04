@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Blitz.Net.Cli</RootNamespace>
+    <AssemblyName>blitz</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>blitz</ToolCommandName>
+    <PackageId>Blitz.Net.Cli</PackageId>
+    <Description>The Blitz.Net command-line tool: create projects from templates, run and publish games (desktop, web, Native AOT), pack sprite atlases, check your toolchain and ask the AI assistant. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>blitz;gamedev;2d;game-engine;cli;dotnet-tool</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.AI\Blitz.Net.AI.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.AI</RootNamespace>
+    <PackageId>Blitz.Net.AI</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net AI: behavior trees, state machines, utility AI, steering and flocking, managed A*, flow fields and navmesh, procedural generation (noise, caves, BSP dungeons, WFC, Poisson disk) and generative AI (OpenAI-compatible and Anthropic LLM clients, NPC dialogue, AI level generator, code assistant, asset prompts). Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+    <PackageTags>$(PackageTags);ai;behavior-tree;pathfinding;procedural;llm</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Llm\BlitzApiCheatSheet.md" LogicalName="Blitz.Net.AI.BlitzApiCheatSheet.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.AI.Tests" />
+  </ItemGroup>
+
+</Project>

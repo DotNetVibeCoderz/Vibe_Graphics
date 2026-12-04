@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Avalonia</RootNamespace>
+    <PackageId>Blitz.Net.Avalonia</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Avalonia UI host for Blitz.Net: run games in a desktop window (Windows, Linux, macOS) or embed a live game view in any Avalonia app or editor. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <!-- Avalonia's Linux backend pulls Tmds.DBus.Protocol; pin the fixed version so no flagged transitive package ships. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+</Project>

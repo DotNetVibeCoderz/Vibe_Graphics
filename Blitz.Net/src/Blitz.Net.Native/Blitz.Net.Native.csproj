@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Native</RootNamespace>
+    <PackageId>Blitz.Net.Native</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net native (Rust) backends through a C ABI with source-generated, AOT-safe bindings: RapierPhysicsWorld (rapier2d) implementing IPhysicsWorld, a native grid A* pathfinder and a native particle kernel that works in place on the engine's pinned buffers. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);rapier;ffi;native</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Physics\Blitz.Net.Physics.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Native.Tests" />
+  </ItemGroup>
+
+  <Import Project="BlitzNative.targets" />
+
+</Project>

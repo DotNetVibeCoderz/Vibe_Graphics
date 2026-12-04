@@ -1,0 +1,23 @@
+[package]
+name = "blitz_native"
+version = "0.1.0"
+edition = "2021"
+description = "Blitz.Net native (Rust) hot-path modules: rapier2d physics, grid A*, particle kernel. C ABI. Made by Gravicode Studios, led by Kang Fadhil."
+license = "MIT"
+publish = false
+
+[lib]
+name = "blitz_native"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+rayon = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+debug = false
+strip = true

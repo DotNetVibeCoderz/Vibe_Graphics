@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Gravicode Studios (led by Kang Fadhil)",
+  "classifications": [
+    "Game",
+    "Blitz.Net",
+    "ECS",
+    "Desktop"
+  ],
+  "identity": "Blitz.Net.Templates.Ecs",
+  "groupIdentity": "Blitz.Net.Ecs",
+  "name": "Blitz.Net ECS Game",
+  "description": "A data-oriented 2D game: thousands of entities in an ECS world, systems that declare reads/writes and run in parallel stages, rendered in an Avalonia window.",
+  "shortName": "blitz-ecs",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "BlitzGame",
+  "preferNameDirectory": true,
+  "symbols": {
+    "BlitzVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.1.0",
+      "replaces": "BLITZ_VERSION",
+      "description": "The Blitz.Net package version to reference."
+    }
+  }
+}

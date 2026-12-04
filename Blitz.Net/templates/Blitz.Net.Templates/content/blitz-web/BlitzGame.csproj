@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WasmEnableSIMD>true</WasmEnableSIMD>
+    <!-- Faster game code in the browser: 'dotnet workload install wasm-tools', then publish with -p:RunAOTCompilation=true -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Blitz.Net" Version="BLITZ_VERSION" />
+    <PackageReference Include="Blitz.Net.Blazor" Version="BLITZ_VERSION" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.12" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Gravicode Studios (led by Kang Fadhil)",
+  "classifications": [
+    "Game",
+    "Blitz.Net",
+    "Web",
+    "Blazor",
+    "WebAssembly"
+  ],
+  "identity": "Blitz.Net.Templates.Web",
+  "groupIdentity": "Blitz.Net.Web",
+  "name": "Blitz.Net Web Game",
+  "description": "A 2D game that runs in the browser on WebAssembly with Blazor: a full-page canvas, keyboard, mouse and touch input, and the same starter game as the desktop template.",
+  "shortName": "blitz-web",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "BlitzGame",
+  "preferNameDirectory": true,
+  "symbols": {
+    "BlitzVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.1.0",
+      "replaces": "BLITZ_VERSION",
+      "description": "The Blitz.Net package version to reference."
+    }
+  }
+}

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Networking</RootNamespace>
+    <PackageId>Blitz.Net.Networking</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net networking: bit packing, UDP and simulated loopback transports, GGPO-style rollback netcode with sync testing, a compact client/server message layer with a reliable-ordered channel, and lag compensation / snapshot interpolation helpers. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Networking.Tests" />
+  </ItemGroup>
+
+</Project>

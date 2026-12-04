@@ -1,0 +1,31 @@
+Name: Blitz.Net
+
+Deskripsi: 2D Game Engine modern yang menggabungkan keunggulan Godot dan MonoGame dengan pendekatan .NET-first serta dukungan modul Rust untuk performa tinggi
+
+Features
+---
+Desain dan Fitur bisa lihat di file @solution-design.md
+
+---
+Notes:
+- Dibangun dengan .NET 10 dan Rust (jika membutuhkan performa tinggi low level library)
+- Optimasi kode dengan best practice, best performance dan efisiensi memory
+- Dokumentasi yang lengkap, jelas, mudah dengan dua Bahasa (English dan Bahasa Indonesia)
+- Tambahkan screenshot-nya ke readme dan docs
+- Tambahkan info pada dokumentasi dan aplikasi: Dibuat oleh Gravicode Studios dipimpin oleh Kang Fadhil
+- PLAN.md untuk roadmap pengembangan, dan Progress.md untuk tracking development
+- Tambahkan Blitz.Net Game and Animation Gallery yaitu gallery penggunaan library dengan berbagai use case, tersedia sample code dibuat UI UX-nya yang keren dan professional dibantu dengan skill 'frontend-design' baik untuk target web dengan Blazor dan multiplatform dengan Avalonia UI 
+- beberapa template project .NET, cli tool 
+- untuk publish nuget api key ada di 'C:\Users\mifma\Documents\CodeSandbox\PackageCredentials.txt'
+- nuget-nya buatkan icon yang keren
+- ujicoba dengan LLM real bisa dengan api key di 'C:\Users\mifma\Documents\CodeSandbox\testkey.txt' 
+- ada mcp rodin jika diperlukan untuk bikin art 2D (gpt image flare)
+---
+Supporting Library (jika diperlukan):
+Reinforcement Learning -> https://github.com/DotNetVibeCoderz/Vibe_Library/tree/main/RLNet
+Visulization Library -> https://github.com/DotNetVibeCoderz/Vibe_Charting/tree/main/Visual.Net
+Numpy, Pandas, Scikit Learn, Scipy -> https://github.com/DotNetVibeCoderz/Vibe_ML/tree/main/GravicodeScience
+Hugging Face support -> https://github.com/DotNetVibeCoderz/Vibe_ML/tree/main/HF.Net
+Google Media Pipe -> https://github.com/DotNetVibeCoderz/Vibe_ML/tree/main/MediaPipeNet
+dan library lain yang mungkin diperlukan seperti TorchSharp, OpenCVSharp, ML.Net, dsb.
+---

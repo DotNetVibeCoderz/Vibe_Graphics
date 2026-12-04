@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net</RootNamespace>
+    <PackageId>Blitz.Net</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net core engine: scene tree + ECS, multithreaded software renderer, 2D lighting, physics, tilemaps, animation, particles, audio DSP, rollback netcode, pathfinding and procedural generation. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\**\*" LogicalName="Blitz.Net.Resources.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Tests" />
+  </ItemGroup>
+
+</Project>

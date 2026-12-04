@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Gallery.Web</RootNamespace>
+    <AssemblyName>Blitz.Net.Gallery.Web</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- The engine is CPU-bound; AOT-compiling to WebAssembly makes the software rasterizer several times faster in Release publishes. -->
+    <RunAOTCompilation Condition="'$(Configuration)' == 'Release' and '$(BlitzWasmAot)' == 'true'">true</RunAOTCompilation>
+    <WasmEnableSIMD>true</WasmEnableSIMD>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.12" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net.Blazor\Blitz.Net.Blazor.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Samples\Blitz.Net.Samples.csproj" />
+  </ItemGroup>
+
+</Project>

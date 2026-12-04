@@ -1,0 +1,171 @@
+name: Blitz.Net
+
+# Builds the Rust native module for desktop RIDs, tests every .NET project and publishes the
+# Blitz.Net packages (core, hosts, modules, native with all RIDs, templates, CLI tool) to NuGet.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Blitz.Net/**"
+      - ".github/workflows/blitznet.yml"
+  pull_request:
+    paths:
+      - "Blitz.Net/**"
+      - ".github/workflows/blitznet.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  native:
+    name: Native module (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            target: x86_64-pc-windows-msvc
+            lib: blitz_native.dll
+          - os: ubuntu-latest
+            rid: linux-x64
+            target: x86_64-unknown-linux-gnu
+            lib: libblitz_native.so
+          - os: macos-latest
+            rid: osx-arm64
+            target: aarch64-apple-darwin
+            lib: libblitz_native.dylib
+          - os: macos-latest
+            rid: osx-x64
+            target: x86_64-apple-darwin
+            lib: libblitz_native.dylib
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: Blitz.Net/native/blitz_native
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Blitz.Net/native/blitz_native -> target
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Make the dylib relocatable
+        # rustc leaves the build path as the install name; consumers must find it through @rpath.
+        if: runner.os == 'macOS'
+        run: install_name_tool -id @rpath/${{ matrix.lib }} target/${{ matrix.target }}/release/${{ matrix.lib }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blitz-native-${{ matrix.rid }}
+          path: Blitz.Net/native/blitz_native/target/${{ matrix.target }}/release/${{ matrix.lib }}
+          if-no-files-found: error
+
+  test-linux:
+    name: Test (Linux, informational)
+    needs: native
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: Blitz.Net
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: blitz-native-linux-x64
+          path: Blitz.Net/native/blitz_native/target/release
+
+      - name: Test
+        run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true
+
+  dotnet:
+    name: Test, pack and publish
+    needs: native
+    # Windows and Linux binaries are required; a failing macOS build leaves that runtime out of the
+    # Blitz.Net.Native package (the managed fallbacks still work there) instead of blocking the release.
+    if: ${{ !cancelled() && needs.native.result != 'skipped' }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Blitz.Net
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blitz-native-*
+          path: artifacts
+
+      - name: Stage native binaries
+        # The host binary goes where the MSBuild target expects a fresh cargo build (copied next to tests,
+        # packed for win-x64); every other RID goes to native/runtimes/<rid>/native and is packed as is.
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ../artifacts/blitz-native-win-x64)) { throw "missing the win-x64 binary" }
+          if (-not (Test-Path ../artifacts/blitz-native-linux-x64)) { throw "missing the linux-x64 binary" }
+          New-Item -ItemType Directory -Force native/blitz_native/target/release | Out-Null
+          Copy-Item ../artifacts/blitz-native-win-x64/* native/blitz_native/target/release/
+          foreach ($rid in 'linux-x64', 'osx-arm64', 'osx-x64') {
+            if (-not (Test-Path "../artifacts/blitz-native-$rid")) { Write-Warning "no binary for $rid"; continue }
+            $target = "native/runtimes/$rid/native"
+            New-Item -ItemType Directory -Force $target | Out-Null
+            Copy-Item "../artifacts/blitz-native-$rid/*" $target
+          }
+          Get-ChildItem -Recurse native/runtimes, native/blitz_native/target/release -File | Select-Object FullName, Length
+
+      - name: Test
+        # Live LLM tests skip themselves: no BLITZ_LLM_* variables are configured in CI.
+        run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true
+
+      - name: Pack
+        run: dotnet pack Blitz.Net.slnx -c Release -p:SkipNativeBuild=true -o nupkgs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blitz-nupkgs
+          path: Blitz.Net/nupkgs
+
+      - name: Publish to NuGet
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          # --skip-duplicate keeps re-runs green; bump <Version> in Directory.Build.props to publish a new release.
+          # Core first, then modules and hosts, then tooling, so no package points at a missing dependency.
+          # Each .nupkg push also uploads the matching .snupkg symbols package.
+          function Rank($name) {
+            if ($name -match '^Blitz\.Net\.\d') { return 0 }
+            if ($name -match '^Blitz\.Net\.(Physics|Audio\.\d|Networking|AI)\.') { return 1 }
+            if ($name -match '^Blitz\.Net\.(Native|Audio\.OpenAL|Avalonia|Blazor)\.') { return 2 }
+            return 3
+          }
+          $packages = Get-ChildItem nupkgs -Filter *.nupkg | Sort-Object { Rank $_.Name }, Name
+          foreach ($package in $packages) {
+            Write-Host "Pushing $($package.Name)"
+            dotnet nuget push $package.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { throw "push failed for $($package.Name)" }
+          }

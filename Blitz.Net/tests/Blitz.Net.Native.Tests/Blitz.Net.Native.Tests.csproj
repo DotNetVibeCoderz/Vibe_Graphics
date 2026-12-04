@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net.Native\Blitz.Net.Native.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Physics\Blitz.Net.Physics.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <!-- The backend-neutral physics behaviour tests are shared with Blitz.Net.Physics.Tests and run here against Rapier. -->
+  <ItemGroup>
+    <Compile Include="..\Blitz.Net.Physics.Tests\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

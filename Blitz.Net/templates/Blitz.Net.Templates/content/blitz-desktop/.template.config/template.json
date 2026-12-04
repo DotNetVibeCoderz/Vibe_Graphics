@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Gravicode Studios (led by Kang Fadhil)",
+  "classifications": [ "Game", "Blitz.Net", "Desktop", "Avalonia" ],
+  "identity": "Blitz.Net.Templates.Desktop",
+  "groupIdentity": "Blitz.Net.Desktop",
+  "name": "Blitz.Net Desktop Game",
+  "description": "A 2D game for Windows, Linux and macOS: an Avalonia window, a scene with particles and a playable starter you can grow. Native AOT ready.",
+  "shortName": "blitz-desktop",
+  "tags": { "language": "C#", "type": "project" },
+  "sourceName": "BlitzGame",
+  "preferNameDirectory": true,
+  "symbols": {
+    "BlitzVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.1.0",
+      "replaces": "BLITZ_VERSION",
+      "description": "The Blitz.Net package version to reference."
+    }
+  }
+}

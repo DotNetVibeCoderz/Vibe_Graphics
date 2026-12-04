@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Blitz.Net.Gallery</RootNamespace>
+    <AssemblyName>Blitz.Net.Gallery</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net.Avalonia\Blitz.Net.Avalonia.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Samples\Blitz.Net.Samples.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Audio.OpenAL\Blitz.Net.Audio.OpenAL.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,30 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Blitz.Net/Blitz.Net.csproj" />
+    <Project Path="src/Blitz.Net.Avalonia/Blitz.Net.Avalonia.csproj" />
+    <Project Path="src/Blitz.Net.Blazor/Blitz.Net.Blazor.csproj" />
+    <Project Path="src/Blitz.Net.Physics/Blitz.Net.Physics.csproj" />
+    <Project Path="src/Blitz.Net.Native/Blitz.Net.Native.csproj" />
+    <Project Path="src/Blitz.Net.Audio/Blitz.Net.Audio.csproj" />
+    <Project Path="src/Blitz.Net.Audio.OpenAL/Blitz.Net.Audio.OpenAL.csproj" />
+    <Project Path="src/Blitz.Net.Networking/Blitz.Net.Networking.csproj" />
+    <Project Path="src/Blitz.Net.AI/Blitz.Net.AI.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Blitz.Net.Tests/Blitz.Net.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Physics.Tests/Blitz.Net.Physics.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Native.Tests/Blitz.Net.Native.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Audio.Tests/Blitz.Net.Audio.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Networking.Tests/Blitz.Net.Networking.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.AI.Tests/Blitz.Net.AI.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Blitz.Net.Samples/Blitz.Net.Samples.csproj" />
+    <Project Path="samples/Blitz.Net.Gallery.Avalonia/Blitz.Net.Gallery.Avalonia.csproj" />
+    <Project Path="samples/Blitz.Net.Gallery.Blazor/Blitz.Net.Gallery.Blazor.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Blitz.Net.Cli/Blitz.Net.Cli.csproj" />
+    <Project Path="templates/Blitz.Net.Templates/Blitz.Net.Templates.csproj" />
+  </Folder>
+</Solution>

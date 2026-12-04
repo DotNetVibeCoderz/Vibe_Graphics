@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Audio</RootNamespace>
+    <PackageId>Blitz.Net.Audio</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net audio: a pure managed, allocation-free pull mixer with buses, voices, spatial audio, effects (biquad EQ, reverb, delay, compressor, limiter), WAV codec, procedural SFX synth and a tiny step sequencer. Runs everywhere including WebAssembly. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Audio.Tests" />
+  </ItemGroup>
+
+</Project>

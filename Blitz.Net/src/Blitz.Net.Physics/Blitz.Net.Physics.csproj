@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Physics</RootNamespace>
+    <PackageId>Blitz.Net.Physics</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net 2D physics: a backend-neutral IPhysicsWorld API, a deterministic managed Box2D-style rigid body solver (sequential impulses, warm starting, SAT + clipping manifolds, dynamic AABB tree), raycasts, shape casts, joints, and Godot-like scene nodes (RigidBody2D, StaticBody2D, Area2D, CharacterBody2D with MoveAndSlide). Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);physics;box2d;rigidbody;character-controller</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Physics.Tests" />
+  </ItemGroup>
+
+</Project>

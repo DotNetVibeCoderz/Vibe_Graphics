@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Samples</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Demo sources are embedded so the galleries can show the exact code that is running. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Demos\*.cs" LogicalName="Source.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Audio\Blitz.Net.Audio.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Networking\Blitz.Net.Networking.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.AI\Blitz.Net.AI.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Physics\Blitz.Net.Physics.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Native\Blitz.Net.Native.csproj" />
+  </ItemGroup>
+
+</Project>
