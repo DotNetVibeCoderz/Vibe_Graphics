@@ -174,7 +174,7 @@ dotnet run --project tools/Blitz.Net.Editor
 | CLI, template, paket | [id](docs/id/tooling.md) | [en](docs/en/tooling.md) |
 | Galeri | [id](docs/id/gallery.md) | [en](docs/en/gallery.md) |
 
-Lihat juga [roadmap](PLAN.md) dan [catatan progres](Progress.md).
+Lihat juga [roadmap](PLAN.md), [catatan progres](Progress.md), dan [kit marketing dan pers](docs/marketing/README.md).
 
 ## Paket
 
