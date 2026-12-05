@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 401,
+    "error_ref": 11005,
+    "message": "This endpoint requires an authenticated user. Please supply an OAuth 2 access token."
+  }
+}

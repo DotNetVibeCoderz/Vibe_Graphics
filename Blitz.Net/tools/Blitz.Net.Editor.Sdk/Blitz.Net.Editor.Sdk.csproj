@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Editor</RootNamespace>
+    <PackageId>Blitz.Net.Editor.Sdk</PackageId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Editor-only library: plugin loading and Avalonia controls; not intended for Native AOT. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <Description>Extension points for the Blitz.Net editor: dockable panels, viewport tools, inspector extensions, undo commands and the editor context (selection, scene, project, log). Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>blitz;gamedev;2d;editor;avalonia;plugin;sdk</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.22" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+</Project>

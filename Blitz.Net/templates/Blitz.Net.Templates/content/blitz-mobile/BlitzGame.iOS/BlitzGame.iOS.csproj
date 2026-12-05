@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    iOS head. Build on a Mac with the iOS workload (dotnet workload install ios) and Xcode:
+      dotnet build -f net10.0-ios -r iossimulator-arm64
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationId>com.companyname.$([System.String]::Copy('BlitzGame').ToLowerInvariant().Replace('.', '').Replace('-', '').Replace('_', ''))</ApplicationId>
+    <ApplicationTitle>BlitzGame</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.iOS" Version="AVALONIA_VERSION" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="AVALONIA_VERSION" />
+    <PackageReference Include="Blitz.Net.iOS" Version="BLITZ_VERSION" />
+    <ProjectReference Include="..\BlitzGame\BlitzGame.csproj" />
+  </ItemGroup>
+
+</Project>

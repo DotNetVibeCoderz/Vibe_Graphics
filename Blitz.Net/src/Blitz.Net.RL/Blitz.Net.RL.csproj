@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.RL</RootNamespace>
+    <PackageId>Blitz.Net.RL</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net reinforcement learning on RLNet: wrap a game or scene as a headless, fixed-step RLNet environment (single or vectorised), train PPO / A2C / DQN agents in the background or live in-game, run trained policies deterministically with RlAgentNode, and playtest levels with bots that report completion, coverage and stuck points. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);ai;reinforcement-learning;rl;ppo;rlnet;npc;playtesting</PackageTags>
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gravicode.RLNet" Version="0.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.RL.Tests" />
+  </ItemGroup>
+
+</Project>

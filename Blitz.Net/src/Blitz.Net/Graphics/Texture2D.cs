@@ -20,7 +20,7 @@ public sealed class Texture2D
     public string? Name { get; set; }
 
     /// <summary>
-    /// Incremented by <see cref="MarkDirty"/>. Hosts that mirror a texture on the GPU or in a UI bitmap
+    /// Incremented by <see cref="MarkDirty()"/>. Hosts that mirror a texture on the GPU or in a UI bitmap
     /// compare versions to know when to re-upload.
     /// </summary>
     public int Version { get; private set; }
@@ -54,7 +54,40 @@ public sealed class Texture2D
 
     public void Clear(Color color) { Pixels.AsSpan().Fill(color.Premultiplied()); MarkDirty(); }
 
-    public void MarkDirty() => Version++;
+    public void MarkDirty() { Version++; _partialBase = Version; _dirty = default; }
+
+    // Upload tracking for mirrors (GPU textures): a consumer whose copy is at version >= _partialBase only
+    // needs _dirty re-uploaded; any full MarkDirty() resets this so older copies re-upload everything.
+    private int _partialBase;
+    private RectI _dirty;
+
+    /// <summary>
+    /// Marks only <paramref name="region"/> as changed, so mirrors such as GPU textures can upload just that part
+    /// (see <see cref="TryGetDirtyRegion"/>). Equivalent to <see cref="MarkDirty()"/> for version checks.
+    /// </summary>
+    public void MarkDirty(RectI region)
+    {
+        region = RectI.Intersect(region, Bounds);
+        if (region.IsEmpty) return;
+        if (_dirty.IsEmpty) { _partialBase = Version; _dirty = region; }
+        else
+        {
+            int x0 = Math.Min(_dirty.X, region.X), y0 = Math.Min(_dirty.Y, region.Y);
+            int x1 = Math.Max(_dirty.X + _dirty.Width, region.X + region.Width), y1 = Math.Max(_dirty.Y + _dirty.Height, region.Y + region.Height);
+            _dirty = new RectI(x0, y0, x1 - x0, y1 - y0);
+        }
+        Version++;
+    }
+
+    /// <summary>
+    /// For a mirror last synchronised at <paramref name="mirroredVersion"/>: true with the region that changed
+    /// since then when only partial changes happened, false when the whole texture must be re-uploaded.
+    /// </summary>
+    public bool TryGetDirtyRegion(int mirroredVersion, out RectI region)
+    {
+        region = _dirty;
+        return mirroredVersion != Version && !_dirty.IsEmpty && mirroredVersion >= _partialBase && mirroredVersion < Version;
+    }
 
     public Texture2D Clone() => new(Width, Height, (uint[])Pixels.Clone()) { Name = Name };
 

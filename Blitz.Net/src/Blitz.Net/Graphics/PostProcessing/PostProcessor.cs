@@ -16,11 +16,28 @@ public sealed class PostProcessor
 
     public T Add<T>(T effect) where T : IPostEffect { Effects.Add(effect); return effect; }
 
+    /// <summary>
+    /// Optional renderer for the effect chain (for example the GPU post effects of Blitz.Net.Gpu). When it
+    /// returns false, or is null, every effect runs on the CPU.
+    /// </summary>
+    public IPostProcessBackend? Backend { get; set; }
+
     public void Apply(Texture2D frame)
     {
+        if (Backend is { } backend && backend.Apply(this, frame)) { frame.MarkDirty(); return; }
         foreach (var e in Effects) if (e.Enabled) e.Apply(frame);
         frame.MarkDirty();
     }
+}
+
+/// <summary>
+/// Runs a <see cref="PostProcessor"/>'s chain somewhere other than the CPU (see <see cref="PostProcessor.Backend"/>).
+/// Implementations may hand effects they do not know back to <see cref="IPostEffect.Apply"/>.
+/// </summary>
+public interface IPostProcessBackend
+{
+    /// <summary>Applies every enabled effect, in order. Return false to let the CPU run the whole chain.</summary>
+    bool Apply(PostProcessor processor, Texture2D frame);
 }
 
 /// <summary>

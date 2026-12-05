@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Gravicode Studios (led by Kang Fadhil)",
+  "classifications": [ "Game", "Blitz.Net", "Mobile", "Android", "iOS", "Avalonia" ],
+  "identity": "Blitz.Net.Templates.Mobile",
+  "groupIdentity": "Blitz.Net.Mobile",
+  "name": "Blitz.Net Mobile Game",
+  "description": "A 2D game for Android and iOS on Avalonia: a shared game project with a floating joystick, a DASH button and tap gestures, an Android head, an iOS head (builds on macOS) and a desktop head for quick testing with the mouse.",
+  "shortName": "blitz-mobile",
+  "tags": { "language": "C#", "type": "solution" },
+  "sourceName": "BlitzGame",
+  "preferNameDirectory": true,
+  "symbols": {
+    "BlitzVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "1.0.0",
+      "replaces": "BLITZ_VERSION",
+      "description": "The Blitz.Net package version to reference."
+    },
+    "AvaloniaVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "11.3.22",
+      "replaces": "AVALONIA_VERSION",
+      "description": "The Avalonia version used by the mobile heads."
+    },
+    "AppIdPrefix": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "com.companyname",
+      "replaces": "com.companyname",
+      "description": "Reverse-domain prefix of the Android / iOS application id."
+    }
+  },
+  "primaryOutputs": [
+    { "path": "BlitzGame/BlitzGame.csproj" },
+    { "path": "BlitzGame.Desktop/BlitzGame.Desktop.csproj" }
+  ]
+}

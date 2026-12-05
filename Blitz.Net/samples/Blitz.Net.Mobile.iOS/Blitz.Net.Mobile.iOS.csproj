@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Blitz.Net Mobile Gallery for iOS (Avalonia.iOS). Shares its UI with the Android app (../Blitz.Net.Mobile.Android/Shared).
+    Build on macOS with the iOS workload, e.g. for the simulator:
+      dotnet build samples/Blitz.Net.Mobile.iOS -f net10.0-ios -r iossimulator-arm64
+    On Windows and Linux this project builds an empty placeholder so Blitz.Net.slnx still builds.
+  -->
+  <PropertyGroup>
+    <BlitzMobileIos Condition="'$(BlitzMobileIos)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">true</BlitzMobileIos>
+    <TargetFramework Condition="'$(BlitzMobileIos)' == 'true'">net10.0-ios</TargetFramework>
+    <OutputType Condition="'$(BlitzMobileIos)' == 'true'">Exe</OutputType>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <RootNamespace>Blitz.Net.Mobile.Gallery</RootNamespace>
+    <AssemblyName>Blitz.Net.Mobile.iOS</AssemblyName>
+    <ApplicationId>com.gravicode.blitznet.gallery</ApplicationId>
+    <ApplicationTitle>Blitz.Net Gallery</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- CI builds without signing identities; device builds need a provisioning profile. -->
+    <EnableCodeSigning Condition="'$(EnableCodeSigning)' == ''">false</EnableCodeSigning>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BlitzMobileIos)' != 'true'">
+    <Compile Remove="**\*.cs" />
+    <None Remove="**\*" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(BlitzMobileIos)' == 'true'">
+    <Compile Include="..\Blitz.Net.Mobile.Android\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Blitz.Net.Gallery.Avalonia\Assets\ChakraPetch-*.ttf" Link="Assets\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Blitz.Net.Gallery.Avalonia\Assets\JetBrainsMono-*.ttf" Link="Assets\%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia.iOS" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <ProjectReference Include="..\..\src\Blitz.Net.iOS\Blitz.Net.iOS.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Samples\Blitz.Net.Samples.csproj" />
+  </ItemGroup>
+
+</Project>

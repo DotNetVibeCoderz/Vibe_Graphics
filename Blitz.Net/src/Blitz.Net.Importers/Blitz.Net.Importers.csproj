@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Importers</RootNamespace>
+    <PackageId>Blitz.Net.Importers</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net content importers: Tiled maps (.tmj/.tmx with external tilesets, object layers, infinite maps), Aseprite files (.aseprite binary and JSON sheet exports) to atlases and sprite animations, and Spine 4.x / DragonBones 5.x skeletal JSON on a shared cut-out rig runtime. Reflection free and Native AOT safe. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);tiled;tmx;aseprite;spine;dragonbones;importer</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Importers.Tests" />
+  </ItemGroup>
+
+</Project>

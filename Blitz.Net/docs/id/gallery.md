@@ -39,6 +39,16 @@ Galeri web mendukung tautan langsung, misalnya `?demo=lighting&lang=id`.
 | `ai-agents` | Agen AI | penjaga dengan behavior tree, pengejaran A*, kawanan flow field |
 | `procgen` | Generasi Prosedural | dungeon BSP, gua, drunkard walk, wave function collapse |
 | `npc-dialogue` | Dialog NPC AI | penduduk desa berbasis LLM dengan persona dan emosi, plus jawaban cadangan offline |
+| `gpu` | Backend GPU (wgpu) | 50 ribu sprite HDR, pencahayaan dan bloom di GPU, material WGSL; G mengganti CPU/GPU |
+| `shadergraph` | Material Shader Graph | material dissolve, hologram, air, lava, dan toon yang dibuat sebagai node graph |
+| `gi` | Global Illumination | radiance cascades: pemancar neon, pantulan warna, bayangan lembut |
+| `importers` | Importer Konten | level Tiled, karakter Aseprite, rig Spine dan DragonBones, musik OGG yang di-stream |
+| `vscript` | Visual Scripting | turret dan pintu yang sepenuhnya digerakkan graph visual, dengan alur eksekusi langsung |
+| `modding` | Modding | overlay manajer mod, mod data dan skrip, mod nakal yang dinonaktifkan dengan aman |
+| `online` | Layanan Online | lobby, quick-match, NAT punch-through vs relay, penghitung paket terenkripsi |
+| `touch` | Kontrol Sentuh & Gestur | joystick virtual, tombol, dan gestur (mouse berperan sebagai jari) |
+| `rl` | Agen Reinforcement Learning | agen yang belajar langsung di arena, kurva reward, heatmap playtest |
+| `aicontent` | Pipeline Aset AI | sprite hasil generasi melewati penghapusan latar, pixelasi, palet, dan pemotongan |
 
 Semua demo juga bisa berjalan headless. Screenshot di dokumentasi ini dirender dengan opsi `--capture`:
 

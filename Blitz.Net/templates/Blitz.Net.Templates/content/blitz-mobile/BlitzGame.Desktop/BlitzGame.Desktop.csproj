@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Desktop head for quick iteration: the mouse acts as a finger for the touch controls. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Blitz.Net.Avalonia" Version="BLITZ_VERSION" />
+    <ProjectReference Include="..\BlitzGame\BlitzGame.csproj" />
+  </ItemGroup>
+
+</Project>

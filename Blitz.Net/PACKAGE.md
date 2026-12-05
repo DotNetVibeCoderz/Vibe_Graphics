@@ -17,7 +17,13 @@ Blitz.Net is a 2D game engine for .NET 10 that pairs the structure of an editor-
 | `Blitz.Net.Networking` | UDP client/server, reliable channels, rollback netcode, lag compensation |
 | `Blitz.Net.AI` | Behavior trees, steering, pathfinding, procedural generation, LLM dialogue and code assistant |
 | `Blitz.Net.Templates` | `dotnet new blitz-desktop`, `blitz-web`, `blitz-ecs`, `blitz-server` |
-| `Blitz.Net.Cli` | The `blitz` tool: new, run, build --aot, atlas pack, doctor, ai |
+| `Blitz.Net.Cli` | The `blitz` tool: new, run, build --aot, atlas pack, assets, mod, doctor, ai |
+| `Blitz.Net.Gpu` / `Blitz.Net.ShaderGraph` | wgpu GPU backend (instancing, HDR, GPU lighting, WGSL materials, radiance-cascades GI) / node-based shader graph |
+| `Blitz.Net.Importers` / `Blitz.Net.Audio.Codecs` / `Blitz.Net.Content` | Tiled, Aseprite, Spine, DragonBones / OGG + MP3 streaming / asset pipeline with BC compression |
+| `Blitz.Net.Online` / `Blitz.Net.Steam` / `Blitz.Net.ModIo` | NAT punch-through, lobbies, matchmaking / Steamworks / mod.io |
+| `Blitz.Net.VisualScripting` / `Blitz.Net.Modding` | Visual scripting (interpreter + C# source generator) / mods with a sandbox, signing and a mod manager |
+| `Blitz.Net.AI.Content` / `Blitz.Net.RL` | AI sprite and tileset generation / reinforcement learning with RLNet |
+| `Blitz.Net.Mobile` / `Blitz.Net.Android` / `Blitz.Net.iOS` | Touch controls and gestures / Android and iOS hosts |
 
 ## Quick start
 

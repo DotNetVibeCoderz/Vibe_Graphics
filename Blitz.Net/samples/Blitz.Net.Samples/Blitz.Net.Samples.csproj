@@ -19,6 +19,23 @@
     <ProjectReference Include="..\..\src\Blitz.Net.AI\Blitz.Net.AI.csproj" />
     <ProjectReference Include="..\..\src\Blitz.Net.Physics\Blitz.Net.Physics.csproj" />
     <ProjectReference Include="..\..\src\Blitz.Net.Native\Blitz.Net.Native.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Gpu\Blitz.Net.Gpu.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.ShaderGraph\Blitz.Net.ShaderGraph.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Online\Blitz.Net.Online.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Importers\Blitz.Net.Importers.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Audio.Codecs\Blitz.Net.Audio.Codecs.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Mobile\Blitz.Net.Mobile.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.VisualScripting\Blitz.Net.VisualScripting.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Modding\Blitz.Net.Modding.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.AI.Content\Blitz.Net.AI.Content.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.RL\Blitz.Net.RL.csproj" />
+  </ItemGroup>
+
+  <!-- Sample content for the importers demo (Tiled, Aseprite, Spine, DragonBones, OGG), embedded flat as Imported.<file>. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Imported\*" LogicalName="Imported.%(Filename)%(Extension)" />
+    <!-- Sample mods for the modding demo, embedded as Mods/<mod>/<path> (read by MemoryModSource.FromEmbeddedResources). -->
+    <EmbeddedResource Include="Assets\Mods\**\*" LogicalName="Mods/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

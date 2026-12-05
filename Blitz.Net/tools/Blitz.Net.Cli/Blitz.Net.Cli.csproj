@@ -17,6 +17,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Blitz.Net\Blitz.Net.csproj" />
     <ProjectReference Include="..\..\src\Blitz.Net.AI\Blitz.Net.AI.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.AI.Content\Blitz.Net.AI.Content.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Content\Blitz.Net.Content.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Modding\Blitz.Net.Modding.csproj" />
   </ItemGroup>
 
 </Project>

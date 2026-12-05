@@ -39,6 +39,16 @@ The web gallery accepts deep links: `?demo=lighting&lang=id`.
 | `ai-agents` | AI Agents | behavior-tree guards, A* chases, flow-field swarms |
 | `procgen` | Procedural Generation | BSP dungeons, caves, drunkard walks, wave function collapse |
 | `npc-dialogue` | AI NPC Dialogue | LLM-driven villagers with personas and emotions, offline fallback |
+| `gpu` | GPU Backend (wgpu) | 50k HDR sprites, GPU lighting and bloom, a WGSL material; G toggles CPU/GPU |
+| `shadergraph` | Shader Graph Materials | dissolve, hologram, water, lava and toon materials built as node graphs |
+| `gi` | Global Illumination | radiance cascades: neon emitters, colour bleeding, soft shadows |
+| `importers` | Content Importers | a Tiled level, an Aseprite character, Spine and DragonBones rigs, streamed OGG music |
+| `vscript` | Visual Scripting | a turret and doors driven entirely by visual graphs, with live execution flow |
+| `modding` | Modding | mod manager overlay, data and scripted mods, a misbehaving mod safely disabled |
+| `online` | Online Services | lobbies, quick-match, NAT punch-through vs relay, encrypted packet counters |
+| `touch` | Touch Controls & Gestures | virtual joystick, buttons and gestures (the mouse acts as a finger) |
+| `rl` | Reinforcement Learning Agents | agents learning live in an arena, reward curves, playtest heatmap |
+| `aicontent` | AI Asset Pipeline | generated sprites through background removal, pixelation, palette and slicing |
 
 Every demo also runs headless. The screenshots in these docs are rendered with `--capture`:
 

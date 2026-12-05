@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="blitz_ink">#16132E</color>
+  <style name="BlitzTheme" parent="@style/Theme.AppCompat.NoActionBar">
+    <item name="android:windowActionBar">false</item>
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:windowFullscreen">true</item>
+    <item name="android:windowBackground">@color/blitz_ink</item>
+    <item name="android:statusBarColor">@color/blitz_ink</item>
+    <item name="android:navigationBarColor">@color/blitz_ink</item>
+  </style>
+</resources>

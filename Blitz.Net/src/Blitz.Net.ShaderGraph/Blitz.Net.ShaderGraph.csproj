@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.ShaderGraph</RootNamespace>
+    <PackageId>Blitz.Net.ShaderGraph</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net shader graph: a typed node graph (inputs, math, noise, color, UV, effects) that compiles to readable, deduplicated WGSL for Blitz.Net.Gpu materials, with validation mapped back to node ids, JSON save/load (source-generated, Native AOT safe) and a CPU preview evaluator that uses the same math as the WGSL. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);shader-graph;wgsl;material;node-editor</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Gpu\Blitz.Net.Gpu.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.ShaderGraph.Tests" />
+  </ItemGroup>
+
+</Project>

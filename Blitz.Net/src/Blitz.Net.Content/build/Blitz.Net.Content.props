@@ -1,0 +1,8 @@
+<Project>
+  <!-- Blitz.Net.Content defaults; override any of these in your project. -->
+  <PropertyGroup>
+    <BlitzContentManifest Condition="'$(BlitzContentManifest)' == ''">$(MSBuildProjectDirectory)$([System.IO.Path]::DirectorySeparatorChar)content.json</BlitzContentManifest>
+    <BlitzContentFolder Condition="'$(BlitzContentFolder)' == ''">Content</BlitzContentFolder>
+    <BlitzContentEnabled Condition="'$(BlitzContentEnabled)' == ''">true</BlitzContentEnabled>
+  </PropertyGroup>
+</Project>

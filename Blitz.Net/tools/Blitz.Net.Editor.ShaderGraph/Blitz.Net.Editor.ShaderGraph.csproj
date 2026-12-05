@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Editor.Shading</RootNamespace>
+    <PackageId>Blitz.Net.Editor.ShaderGraph</PackageId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Editor plugin (Avalonia, JIT editor): not intended for Native AOT. Games use Blitz.Net.ShaderGraph, which is AOT-safe. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <Description>Shader Graph panel for the Blitz.Net editor: node palette, node canvas (GraphCanvas), live CPU preview of the output or the selected node, properties, diagnostics mapped to nodes, and the generated WGSL. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>blitz;gamedev;2d;editor;avalonia;shader-graph;wgsl;plugin</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Editor.Sdk\Blitz.Net.Editor.Sdk.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Editor.Tools\Blitz.Net.Editor.Tools.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.ShaderGraph\Blitz.Net.ShaderGraph.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,3 @@
+{
+  "wisp": { "name": "Wisp", "hp": 12, "speed": 0, "texture": "textures/wisp.png", "count": 0 }
+}

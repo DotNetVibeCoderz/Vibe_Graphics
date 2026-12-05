@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Online</RootNamespace>
+    <PackageId>Blitz.Net.Online</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>$(PackageTags);networking;matchmaking;lobby;nat-punchthrough;relay</PackageTags>
+    <Description>Blitz.Net online services: lobbies, filtered lobby search, chat, ready state and host migration, Elo quick-match with widening search windows, UDP NAT punch-through with relay fallback (an ITransport decorator), and the embeddable master server that hosts them. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Networking\Blitz.Net.Networking.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Online.Tests" />
+  </ItemGroup>
+
+</Project>

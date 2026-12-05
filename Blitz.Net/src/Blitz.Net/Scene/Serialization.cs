@@ -26,6 +26,25 @@ public static class NodeRegistry
         Register("CameraFollow2D", () => new CameraFollow2D());
         Register("Timer", () => new Timer());
         Register("SceneInstance", () => new SceneInstance());
+        Register("TileMapNode", () => new Tilemaps.TileMapNode());
+        Register("LightNode2D", () => new LightNode2D());
+        Register("LightingEnvironment2D", () => new LightingEnvironment2D());
+        Register("AnimationPlayer", () => new Animation.AnimationPlayer());
+        Register("AnimatedSprite2D", () => new Animation.AnimatedSprite2D());
+        Register("Skeleton2D", () => new Animation.Skeleton2D());
+    }
+
+    /// <summary>
+    /// Makes <paramref name="alias"/> load as <paramref name="typeName"/> (for renamed node types). Only the factory
+    /// is shared: nodes keep saving under their registered name, so old scenes upgrade when re-saved.
+    /// </summary>
+    public static void RegisterAlias(string alias, string typeName)
+    {
+        lock (Factories)
+        {
+            if (!Factories.TryGetValue(typeName, out var f)) throw new KeyNotFoundException($"Node type '{typeName}' is not registered.");
+            Factories[alias] = f;
+        }
     }
 
     public static void Register<T>(string typeName, Func<T> factory) where T : Node
@@ -79,6 +98,16 @@ public sealed class NodeWriter
     {
         _w.WriteStartArray(key); foreach (var v in values) _w.WriteNumberValue(v); _w.WriteEndArray();
     }
+
+    /// <summary>
+    /// Writes a nested JSON value (an object or array) under <paramref name="key"/>. <paramref name="writeValue"/>
+    /// must write exactly one value. Used by nodes with structured data (animation clips, state machines, bones).
+    /// </summary>
+    public void WriteJson(string key, Action<Utf8JsonWriter> writeValue)
+    {
+        _w.WritePropertyName(key);
+        writeValue(_w);
+    }
 }
 
 /// <summary>Reads node properties. Every method takes a fallback used when the key is absent.</summary>
@@ -104,6 +133,9 @@ public sealed class NodeReader
     public RectI ReadRectI(string key, RectI fallback) =>
         TryGet(key, out var e) ? new RectI(e[0].GetInt32(), e[1].GetInt32(), e[2].GetInt32(), e[3].GetInt32()) : fallback;
     public float[] ReadFloats(string key) => TryGet(key, out var e) ? e.EnumerateArray().Select(x => x.GetSingle()).ToArray() : [];
+
+    /// <summary>The raw JSON value of <paramref name="key"/> (written by <see cref="NodeWriter.WriteJson"/>). Valid only during <c>Load</c>.</summary>
+    public bool TryReadJson(string key, out JsonElement value) => TryGet(key, out value);
 }
 
 /// <summary>

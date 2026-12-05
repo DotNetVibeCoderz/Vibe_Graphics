@@ -1,0 +1,29 @@
+{
+  "id": 9,
+  "mod_id": 2,
+  "date_added": 1499841487,
+  "date_updated": 1499841487,
+  "date_scanned": 1499841487,
+  "virus_status": 1,
+  "virus_positive": 0,
+  "virustotal_hash": "f9a7bf4a95ce20787337b685a79677cae2281b83c63ab0a25f091407741692af-1508147401",
+  "filesize": 11,
+  "filesize_uncompressed": 11,
+  "filehash": {
+    "md5": "5eb63bbbe01eeed093cb22bb8f5acdc3"
+  },
+  "filename": "rogue-knight-v1.zip",
+  "version": "2.0",
+  "changelog": "VERSION 1.3 -- Changes -- Fixed critical castle floor bug.",
+  "metadata_blob": "rogue,hd,high-res,4k,hd textures",
+  "download": {
+    "binary_url": "https://g-2.modapi.io/v1/games/2/mods/2/files/2/download/c489a0354111a4d76640d47f0cdcb294",
+    "date_expires": 1579316848
+  },
+  "platforms": [
+    {
+      "platform": "windows",
+      "status": 1
+    }
+  ]
+}

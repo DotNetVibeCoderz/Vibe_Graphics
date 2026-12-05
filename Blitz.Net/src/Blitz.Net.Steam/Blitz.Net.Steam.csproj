@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Steam</RootNamespace>
+    <PackageId>Blitz.Net.Steam</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>$(PackageTags);steam;steamworks;workshop;achievements;steam-datagram-relay</PackageTags>
+    <Description>Blitz.Net Steamworks integration: AOT-safe LibraryImport bindings over the Steamworks flat C API (init, manual callback dispatch, user info, stats and achievements, Workshop UGC upload and install info) and SteamRelayTransport, an ITransport over SteamNetworkingMessages so rollback and client/server sessions run over Steam Datagram Relay. Falls back to an offline implementation when Steam is absent; includes an in-memory fake for tests. Does not ship the Steamworks SDK binaries. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Networking\Blitz.Net.Networking.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Steam.Tests" />
+  </ItemGroup>
+
+</Project>

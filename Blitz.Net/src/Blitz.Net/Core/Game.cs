@@ -106,37 +106,49 @@ public abstract class Game : IDisposable
         elapsedSeconds = Math.Clamp(elapsedSeconds, 0, 0.25);
         double dt = Paused ? 0 : elapsedSeconds * TimeScale;
 
-        Input.BeginFrame();
+        // Profiler hooks: one frame per tick, with a scope per phase. All no-ops (one branch) while disabled.
+        bool profiling = Diagnostics.Profiler.BeginFrame(this);
+        using (Diagnostics.Profiler.Scope("Input")) Input.BeginFrame();
         long updateStart = Stopwatch.GetTimestamp();
         _accumulator += dt;
         int steps = 0;
         double step = 1.0 / Settings.FixedUpdateHz;
-        while (_accumulator >= step && steps < Settings.MaxFixedStepsPerFrame)
+        using (Diagnostics.Profiler.Scope("Fixed"))
         {
-            var ft = GameTime.Fixed((float)step, _total, _ticks++);
-            FixedUpdate(ft);
-            Scene?.FixedUpdate(ft);
-            _accumulator -= step;
-            steps++;
+            while (_accumulator >= step && steps < Settings.MaxFixedStepsPerFrame)
+            {
+                var ft = GameTime.Fixed((float)step, _total, _ticks++);
+                FixedUpdate(ft);
+                Scene?.FixedUpdate(ft);
+                _accumulator -= step;
+                steps++;
+            }
         }
         // Hit the catch-up cap: drop the backlog (keep the fractional remainder) instead of spiralling.
         if (_accumulator >= step) _accumulator %= step;
         _total += dt;
         var time = new GameTime((float)dt, _total, _frame, (float)(_accumulator / step));
-        Update(time);
-        Scene?.Update(time);
-        Camera.Update((float)dt);
+        using (Diagnostics.Profiler.Scope("Update"))
+        {
+            Update(time);
+            Scene?.Update(time);
+            Camera.Update((float)dt);
+        }
         Stats.UpdateMs = Stopwatch.GetElapsedTime(updateStart).TotalMilliseconds;
         Stats.FixedTicksLastFrame = steps;
 
         long drawStart = Stopwatch.GetTimestamp();
         Batch.TotalCommands = 0;
-        Draw(time);
-        Framebuffer.MarkDirty();
-        Stats.DrawMs = Stopwatch.GetElapsedTime(drawStart).TotalMilliseconds;
-        Stats.DrawCalls = (int)Batch.TotalCommands;
-        _frame++;
-        Stats.Push(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds);
+        using (Diagnostics.Profiler.Scope("Draw")) Draw(time);
+        using (Diagnostics.Profiler.Scope("Post"))
+        {
+            Framebuffer.MarkDirty();
+            Stats.DrawMs = Stopwatch.GetElapsedTime(drawStart).TotalMilliseconds;
+            Stats.DrawCalls = (int)Batch.TotalCommands;
+            _frame++;
+            Stats.Push(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds);
+        }
+        if (profiling) Diagnostics.Profiler.EndFrame();
     }
 
     /// <summary>Runs <paramref name="frames"/> frames at a fixed rate with no host: for tests, servers and screenshots.</summary>

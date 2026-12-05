@@ -58,10 +58,177 @@ public sealed class InputState
     public void SetSticks(Vector2 left, Vector2 right) { lock (_lock) { _rawLeftStick = left; _rawRightStick = right; } }
     public void AddText(string text) { lock (_lock) _rawText.Append(text); }
 
-    /// <summary>Releases everything, e.g. when the window loses focus.</summary>
+    /// <summary>Releases everything, e.g. when the window loses focus. Active touches end as <see cref="TouchPhase.Canceled"/>.</summary>
     public void ReleaseAll()
     {
-        lock (_lock) { Array.Clear(_rawKeys); Array.Clear(_rawMouse); Array.Clear(_rawPad); }
+        lock (_lock)
+        {
+            Array.Clear(_rawKeys); Array.Clear(_rawMouse); Array.Clear(_rawPad);
+            for (int i = 0; i < _rawTouches.Length; i++)
+                if (_rawTouches[i].Used) _rawTouches[i].Canceled = true;
+            _hasPrimaryTouch = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ touch (host side)
+
+    /// <summary>Maximum simultaneous touches tracked; extra fingers are ignored.</summary>
+    public const int MaxTouches = 10;
+
+    private struct RawTouch
+    {
+        public long Id;
+        public Vector2 Position, Start, LastReported;
+        public bool Used, Reported, Released, Canceled;
+    }
+
+    private readonly RawTouch[] _rawTouches = new RawTouch[MaxTouches];
+    private readonly TouchPoint[] _touches = new TouchPoint[MaxTouches];
+    private int _touchCount;
+    private long _primaryTouchId;
+    private bool _hasPrimaryTouch;
+
+    /// <summary>
+    /// When true (the default) the first finger down also drives the mouse: position plus the left button. That keeps
+    /// mouse-driven games and demos playable on touch screens without any change.
+    /// </summary>
+    public bool TouchEmulatesMouse { get; set; } = true;
+
+    /// <summary>A finger touched the screen at <paramref name="framebufferPosition"/>. Ids must be unique among active touches.</summary>
+    public void TouchDown(long id, Vector2 framebufferPosition)
+    {
+        lock (_lock)
+        {
+            if (FindRawTouch(id) >= 0) return; // duplicate down: keep the existing touch
+            int slot = -1;
+            for (int i = 0; i < _rawTouches.Length; i++) if (!_rawTouches[i].Used) { slot = i; break; }
+            if (slot < 0) return; // all slots busy
+            _rawTouches[slot] = new RawTouch { Id = id, Position = framebufferPosition, Start = framebufferPosition, LastReported = framebufferPosition, Used = true };
+            if (TouchEmulatesMouse && !_hasPrimaryTouch)
+            {
+                _hasPrimaryTouch = true;
+                _primaryTouchId = id;
+                _rawMousePos = framebufferPosition;
+                _rawMouse[(int)MouseButton.Left] = true;
+                _mousePressedLatch[(int)MouseButton.Left] = true;
+            }
+        }
+    }
+
+    /// <summary>An active finger moved.</summary>
+    public void TouchMove(long id, Vector2 framebufferPosition)
+    {
+        lock (_lock)
+        {
+            int i = FindRawTouch(id);
+            if (i < 0) return;
+            _rawTouches[i].Position = framebufferPosition;
+            if (_hasPrimaryTouch && _primaryTouchId == id) _rawMousePos = framebufferPosition;
+        }
+    }
+
+    /// <summary>A finger left the screen. A touch released before the next frame still reports <see cref="TouchPhase.Began"/> first.</summary>
+    public void TouchUp(long id, Vector2 framebufferPosition)
+    {
+        lock (_lock)
+        {
+            int i = FindRawTouch(id);
+            if (i < 0) return;
+            _rawTouches[i].Position = framebufferPosition;
+            _rawTouches[i].Released = true;
+            if (_hasPrimaryTouch && _primaryTouchId == id)
+            {
+                _hasPrimaryTouch = false;
+                _rawMousePos = framebufferPosition;
+                _rawMouse[(int)MouseButton.Left] = false;
+            }
+        }
+    }
+
+    /// <summary>The system took the touch away (incoming call, gesture navigation, capture lost).</summary>
+    public void TouchCancel(long id)
+    {
+        lock (_lock)
+        {
+            int i = FindRawTouch(id);
+            if (i < 0) return;
+            _rawTouches[i].Canceled = true;
+            if (_hasPrimaryTouch && _primaryTouchId == id)
+            {
+                _hasPrimaryTouch = false;
+                _rawMouse[(int)MouseButton.Left] = false;
+            }
+        }
+    }
+
+    private int FindRawTouch(long id)
+    {
+        for (int i = 0; i < _rawTouches.Length; i++)
+        {
+            ref var t = ref _rawTouches[i];
+            if (t.Used && t.Id == id && !t.Released && !t.Canceled) return i;
+        }
+        return -1;
+    }
+
+    // Called from BeginFrame under the lock: turns raw touches into this frame's snapshot. Allocation free.
+    private void SnapshotTouches()
+    {
+        _touchCount = 0;
+        for (int i = 0; i < _rawTouches.Length; i++)
+        {
+            ref var t = ref _rawTouches[i];
+            if (!t.Used) continue;
+            TouchPhase phase;
+            if (!t.Reported)
+            {
+                // Always report Began first, even for a tap that started and ended between two frames; the end is
+                // reported next frame, so every touch is "down" for at least one frame.
+                phase = TouchPhase.Began;
+                t.Reported = true;
+            }
+            else if (t.Canceled) phase = TouchPhase.Canceled;
+            else if (t.Released) phase = TouchPhase.Ended;
+            else phase = t.Position == t.LastReported ? TouchPhase.Stationary : TouchPhase.Moved;
+
+            var delta = phase == TouchPhase.Began ? Vector2.Zero : t.Position - t.LastReported;
+            _touches[_touchCount++] = new TouchPoint(t.Id, t.Position, t.Start, delta, phase);
+            t.LastReported = t.Position;
+            if (phase is TouchPhase.Ended or TouchPhase.Canceled) t = default;
+        }
+    }
+
+    // ------------------------------------------------------------------ touch (queries)
+
+    /// <summary>Every finger this frame, including those that ended this frame (<see cref="TouchPhase.Ended"/>).</summary>
+    public ReadOnlySpan<TouchPoint> Touches => _touches.AsSpan(0, _touchCount);
+
+    /// <summary>Number of entries in <see cref="Touches"/>.</summary>
+    public int TouchCount => _touchCount;
+
+    /// <summary>Finds a touch by id in this frame's snapshot.</summary>
+    public bool TryGetTouch(long id, out TouchPoint touch)
+    {
+        for (int i = 0; i < _touchCount; i++)
+            if (_touches[i].Id == id) { touch = _touches[i]; return true; }
+        touch = default;
+        return false;
+    }
+
+    /// <summary>True if finger <paramref name="id"/> went down this frame.</summary>
+    public bool IsTouchPressed(long id) => TryGetTouch(id, out var t) && t.IsPressed;
+
+    /// <summary>True if finger <paramref name="id"/> lifted (or was canceled) this frame.</summary>
+    public bool IsTouchReleased(long id) => TryGetTouch(id, out var t) && t.IsReleased;
+
+    /// <summary>True if any finger went down this frame.</summary>
+    public bool AnyTouchPressed
+    {
+        get
+        {
+            for (int i = 0; i < _touchCount; i++) if (_touches[i].IsPressed) return true;
+            return false;
+        }
     }
 
     // ------------------------------------------------------------------ engine side
@@ -81,6 +248,7 @@ public sealed class InputState
             WheelDelta = _rawWheel; _rawWheel = 0;
             LeftStick = _rawLeftStick; RightStick = _rawRightStick;
             TextInput = _rawText.ToString(); _rawText.Clear();
+            SnapshotTouches();
         }
     }
 
@@ -110,4 +278,35 @@ public sealed class InputState
         var v = new Vector2(Axis(left, right), Axis(up, down)) + LeftStick;
         return v.LengthSquared() > 1f ? Vector2.Normalize(v) : v;
     }
+}
+
+/// <summary>Where a finger is in its life cycle during the current frame.</summary>
+public enum TouchPhase : byte
+{
+    /// <summary>The finger went down this frame.</summary>
+    Began,
+    /// <summary>Still down and moved since last frame.</summary>
+    Moved,
+    /// <summary>Still down, did not move.</summary>
+    Stationary,
+    /// <summary>Lifted this frame; the touch disappears next frame.</summary>
+    Ended,
+    /// <summary>Taken away by the system this frame (focus lost, capture lost); treat like a release without action.</summary>
+    Canceled,
+}
+
+/// <summary>One finger in the current frame, in framebuffer pixels.</summary>
+/// <param name="Id">Stable id for the life of the touch (from the host's pointer id).</param>
+/// <param name="Position">Current position.</param>
+/// <param name="StartPosition">Where the finger went down.</param>
+/// <param name="Delta">Movement since the previous frame.</param>
+/// <param name="Phase">Life-cycle phase this frame.</param>
+public readonly record struct TouchPoint(long Id, Vector2 Position, Vector2 StartPosition, Vector2 Delta, TouchPhase Phase)
+{
+    /// <summary>Went down this frame.</summary>
+    public bool IsPressed => Phase == TouchPhase.Began;
+    /// <summary>Lifted or canceled this frame.</summary>
+    public bool IsReleased => Phase is TouchPhase.Ended or TouchPhase.Canceled;
+    /// <summary>Touching the screen this frame (includes the press frame, excludes the release frame).</summary>
+    public bool IsDown => !IsReleased;
 }

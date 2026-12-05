@@ -1,30 +1,74 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Blitz.Net/Blitz.Net.csproj" />
+    <Project Path="src/Blitz.Net.AI.Content/Blitz.Net.AI.Content.csproj" />
+    <Project Path="src/Blitz.Net.AI/Blitz.Net.AI.csproj" />
+    <Project Path="src/Blitz.Net.Android/Blitz.Net.Android.csproj" />
+    <Project Path="src/Blitz.Net.Audio.Codecs/Blitz.Net.Audio.Codecs.csproj" />
+    <Project Path="src/Blitz.Net.Audio.OpenAL/Blitz.Net.Audio.OpenAL.csproj" />
+    <Project Path="src/Blitz.Net.Audio/Blitz.Net.Audio.csproj" />
     <Project Path="src/Blitz.Net.Avalonia/Blitz.Net.Avalonia.csproj" />
     <Project Path="src/Blitz.Net.Blazor/Blitz.Net.Blazor.csproj" />
-    <Project Path="src/Blitz.Net.Physics/Blitz.Net.Physics.csproj" />
+    <Project Path="src/Blitz.Net.Content/Blitz.Net.Content.csproj" />
+    <Project Path="src/Blitz.Net.Gpu/Blitz.Net.Gpu.csproj" />
+    <Project Path="src/Blitz.Net.Importers/Blitz.Net.Importers.csproj" />
+    <Project Path="src/Blitz.Net.iOS/Blitz.Net.iOS.csproj" />
+    <Project Path="src/Blitz.Net.Mobile/Blitz.Net.Mobile.csproj" />
+    <Project Path="src/Blitz.Net.Modding.Plugins/Blitz.Net.Modding.Plugins.csproj" />
+    <Project Path="src/Blitz.Net.Modding/Blitz.Net.Modding.csproj" />
+    <Project Path="src/Blitz.Net.ModIo/Blitz.Net.ModIo.csproj" />
     <Project Path="src/Blitz.Net.Native/Blitz.Net.Native.csproj" />
-    <Project Path="src/Blitz.Net.Audio/Blitz.Net.Audio.csproj" />
-    <Project Path="src/Blitz.Net.Audio.OpenAL/Blitz.Net.Audio.OpenAL.csproj" />
     <Project Path="src/Blitz.Net.Networking/Blitz.Net.Networking.csproj" />
-    <Project Path="src/Blitz.Net.AI/Blitz.Net.AI.csproj" />
+    <Project Path="src/Blitz.Net.Online/Blitz.Net.Online.csproj" />
+    <Project Path="src/Blitz.Net.Physics/Blitz.Net.Physics.csproj" />
+    <Project Path="src/Blitz.Net.RL/Blitz.Net.RL.csproj" />
+    <Project Path="src/Blitz.Net.ShaderGraph/Blitz.Net.ShaderGraph.csproj" />
+    <Project Path="src/Blitz.Net.Steam/Blitz.Net.Steam.csproj" />
+    <Project Path="src/Blitz.Net.VisualScripting.Generator/Blitz.Net.VisualScripting.Generator.csproj" />
+    <Project Path="src/Blitz.Net.VisualScripting.Physics/Blitz.Net.VisualScripting.Physics.csproj" />
+    <Project Path="src/Blitz.Net.VisualScripting/Blitz.Net.VisualScripting.csproj" />
+    <Project Path="src/Blitz.Net/Blitz.Net.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Blitz.Net.Tests/Blitz.Net.Tests.csproj" />
-    <Project Path="tests/Blitz.Net.Physics.Tests/Blitz.Net.Physics.Tests.csproj" />
-    <Project Path="tests/Blitz.Net.Native.Tests/Blitz.Net.Native.Tests.csproj" />
-    <Project Path="tests/Blitz.Net.Audio.Tests/Blitz.Net.Audio.Tests.csproj" />
-    <Project Path="tests/Blitz.Net.Networking.Tests/Blitz.Net.Networking.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.AI.Content.Tests/Blitz.Net.AI.Content.Tests.csproj" />
     <Project Path="tests/Blitz.Net.AI.Tests/Blitz.Net.AI.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Audio.Codecs.Tests/Blitz.Net.Audio.Codecs.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Audio.Tests/Blitz.Net.Audio.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Content.Tests/Blitz.Net.Content.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Editor.Tests/Blitz.Net.Editor.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Editor.Tools.Tests/Blitz.Net.Editor.Tools.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Gpu.Tests/Blitz.Net.Gpu.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Importers.Tests/Blitz.Net.Importers.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Mobile.Tests/Blitz.Net.Mobile.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Modding.Tests/Blitz.Net.Modding.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.ModIo.Tests/Blitz.Net.ModIo.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Native.Tests/Blitz.Net.Native.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Networking.Tests/Blitz.Net.Networking.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Online.Tests/Blitz.Net.Online.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Physics.Tests/Blitz.Net.Physics.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.RL.Tests/Blitz.Net.RL.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.ShaderGraph.Tests/Blitz.Net.ShaderGraph.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Steam.Tests/Blitz.Net.Steam.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.Tests/Blitz.Net.Tests.csproj" />
+    <Project Path="tests/Blitz.Net.VisualScripting.Tests/Blitz.Net.VisualScripting.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
-    <Project Path="samples/Blitz.Net.Samples/Blitz.Net.Samples.csproj" />
     <Project Path="samples/Blitz.Net.Gallery.Avalonia/Blitz.Net.Gallery.Avalonia.csproj" />
     <Project Path="samples/Blitz.Net.Gallery.Blazor/Blitz.Net.Gallery.Blazor.csproj" />
+    <Project Path="samples/Blitz.Net.Mobile.Android/Blitz.Net.Mobile.Android.csproj" />
+    <Project Path="samples/Blitz.Net.Mobile.iOS/Blitz.Net.Mobile.iOS.csproj" />
+    <Project Path="samples/Blitz.Net.Samples/Blitz.Net.Samples.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Blitz.Net.Cli/Blitz.Net.Cli.csproj" />
+    <Project Path="tools/Blitz.Net.Editor.AiAssets/Blitz.Net.Editor.AiAssets.csproj" />
+    <Project Path="tools/Blitz.Net.Editor.Sdk/Blitz.Net.Editor.Sdk.csproj" />
+    <Project Path="tools/Blitz.Net.Editor.ShaderGraph/Blitz.Net.Editor.ShaderGraph.csproj" />
+    <Project Path="tools/Blitz.Net.Editor.Tools/Blitz.Net.Editor.Tools.csproj" />
+    <Project Path="tools/Blitz.Net.Editor.VisualScripting/Blitz.Net.Editor.VisualScripting.csproj" />
+    <Project Path="tools/Blitz.Net.Editor/Blitz.Net.Editor.csproj" />
+    <Project Path="tools/Blitz.Net.MasterServer/Blitz.Net.MasterServer.csproj" />
+  </Folder>
+  <Folder Name="/templates/">
     <Project Path="templates/Blitz.Net.Templates/Blitz.Net.Templates.csproj" />
   </Folder>
 </Solution>

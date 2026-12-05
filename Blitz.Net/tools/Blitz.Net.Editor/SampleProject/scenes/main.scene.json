@@ -1,0 +1,1107 @@
+{
+  "type": "Node2D",
+  "name": "Level",
+  "props": {
+    "position": [
+      0,
+      0
+    ]
+  },
+  "children": [
+    {
+      "type": "LightingEnvironment2D",
+      "name": "Environment",
+      "props": {
+        "ambient": "#4A4680FF",
+        "ambientIntensity": 1.05
+      }
+    },
+    {
+      "type": "ColorRect",
+      "name": "Sky",
+      "props": {
+        "position": [
+          0,
+          0
+        ],
+        "z": -20,
+        "size": [
+          640,
+          288
+        ],
+        "color": "#1F1B45FF"
+      }
+    },
+    {
+      "type": "ColorRect",
+      "name": "Horizon",
+      "props": {
+        "position": [
+          0,
+          200
+        ],
+        "z": -19,
+        "size": [
+          640,
+          88
+        ],
+        "color": "#2C2757FF"
+      }
+    },
+    {
+      "type": "TileMapNode",
+      "name": "Ruins",
+      "props": {
+        "position": [
+          384,
+          192
+        ],
+        "z": -5,
+        "tileset": "tiles/tileset.png",
+        "tileSize": [
+          16,
+          16
+        ],
+        "chunks": [
+          {
+            "at": [
+              0,
+              0
+            ],
+            "rle": "CAAIABgAAAAIAAgAGAAAAAgACAAYAAAACAAIABgAAAAIAAgAGAAAAAgACABYAwAA"
+          }
+        ]
+      }
+    },
+    {
+      "type": "TileMapNode",
+      "name": "Ground",
+      "props": {
+        "position": [
+          0,
+          0
+        ],
+        "tileset": "tiles/tileset.png",
+        "tileSize": [
+          16,
+          16
+        ],
+        "tileDefs": {
+          "1": {
+            "flags": 1
+          },
+          "2": {
+            "flags": 1
+          },
+          "3": {
+            "flags": 5,
+            "props": {
+              "material": "stone",
+              "footstep": "stone"
+            }
+          },
+          "5": {
+            "flags": 1
+          },
+          "6": {
+            "flags": 1
+          },
+          "7": {
+            "flags": 1
+          },
+          "17": {
+            "flags": 1
+          },
+          "18": {
+            "flags": 1
+          },
+          "19": {
+            "flags": 1
+          },
+          "20": {
+            "flags": 1
+          },
+          "21": {
+            "flags": 1
+          },
+          "22": {
+            "flags": 1
+          },
+          "23": {
+            "flags": 1
+          },
+          "24": {
+            "flags": 1
+          },
+          "25": {
+            "flags": 1
+          },
+          "26": {
+            "flags": 1
+          },
+          "27": {
+            "flags": 1
+          },
+          "28": {
+            "flags": 1
+          },
+          "29": {
+            "flags": 1
+          },
+          "30": {
+            "flags": 1
+          },
+          "31": {
+            "flags": 1
+          },
+          "32": {
+            "flags": 1
+          },
+          "4": {
+            "flags": 2,
+            "props": {
+              "material": "wood"
+            }
+          }
+        },
+        "terrains": [
+          {
+            "name": "Grass island",
+            "mode": "Edges16",
+            "first": 17
+          }
+        ],
+        "chunks": [
+          {
+            "at": [
+              0,
+              0
+            ],
+            "rle": "OwEAAAEAFwACAB8AAQAdABsAAAABABMABAAcAAEAGQDgAAAADQABAAEABgADAAAAAQAFAA4AAQAOAAIAAwAAAB0AAgADAAAADwACAA0ABwABAAIAAwAAAAEAAgAbAAcAAQACAAMAAAABAAIADgAHACABAAA="
+          },
+          {
+            "at": [
+              1,
+              0
+            ],
+            "rle": "QAIAAAgAAQAYAAAACAACABgAAAAIAAIAGAAAAAgABwAYAAAACAAHADgBAAA="
+          }
+        ]
+      },
+      "groups": [
+        "solid"
+      ]
+    },
+    {
+      "type": "TileMapNode",
+      "name": "Platforms",
+      "props": {
+        "position": [
+          0,
+          0
+        ],
+        "tileset": "tiles/tileset.png",
+        "tileSize": [
+          16,
+          16
+        ],
+        "chunks": [
+          {
+            "at": [
+              0,
+              0
+            ],
+            "rle": "rAEAAAYABABOAgAA"
+          }
+        ]
+      },
+      "groups": [
+        "solid"
+      ]
+    },
+    {
+      "type": "TileMapNode",
+      "name": "Decor",
+      "props": {
+        "position": [
+          0,
+          0
+        ],
+        "z": 1,
+        "tileset": "tiles/tileset.png",
+        "tileSize": [
+          16,
+          16
+        ],
+        "chunks": [
+          {
+            "at": [
+              0,
+              0
+            ],
+            "rle": "IwIAAAEACQACAAAAAQALAAIAAAABAAoADgAAAAEACQAFAAAAAQAKAMEBAAA="
+          },
+          {
+            "at": [
+              1,
+              0
+            ],
+            "rle": "IwIAAAEACwDcAQAA"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Sprite2D",
+      "name": "Hero",
+      "props": {
+        "position": [
+          96,
+          276
+        ],
+        "texture": "sprites/hero.png",
+        "z": 5
+      },
+      "groups": [
+        "player"
+      ],
+      "children": [
+        {
+          "type": "Label",
+          "name": "Tag",
+          "props": {
+            "position": [
+              -14,
+              -26
+            ],
+            "text": "P1",
+            "color": "#5EE6D0FF"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SceneInstance",
+      "name": "Crate",
+      "props": {
+        "position": [
+          168,
+          280
+        ],
+        "scene": "prefabs/crate.scene.json"
+      }
+    },
+    {
+      "type": "SceneInstance",
+      "name": "Crate2",
+      "props": {
+        "position": [
+          184,
+          280
+        ],
+        "scene": "prefabs/crate.scene.json"
+      }
+    },
+    {
+      "type": "SceneInstance",
+      "name": "Crate3",
+      "props": {
+        "position": [
+          176,
+          264
+        ],
+        "scene": "prefabs/crate.scene.json"
+      }
+    },
+    {
+      "type": "Node2D",
+      "name": "Coins",
+      "props": {
+        "position": [
+          0,
+          0
+        ]
+      },
+      "children": [
+        {
+          "type": "Sprite2D",
+          "name": "Coin",
+          "props": {
+            "position": [
+              216,
+              190
+            ],
+            "texture": "sprites/coin.png"
+          },
+          "groups": [
+            "pickup"
+          ]
+        },
+        {
+          "type": "Sprite2D",
+          "name": "Coin2",
+          "props": {
+            "position": [
+              240,
+              182
+            ],
+            "texture": "sprites/coin.png"
+          },
+          "groups": [
+            "pickup"
+          ]
+        },
+        {
+          "type": "Sprite2D",
+          "name": "Coin3",
+          "props": {
+            "position": [
+              264,
+              190
+            ],
+            "texture": "sprites/coin.png"
+          },
+          "groups": [
+            "pickup"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "AnimatedSprite2D",
+      "name": "Slime",
+      "props": {
+        "position": [
+          318,
+          280
+        ],
+        "z": 4,
+        "texture": "sprites/slime.png",
+        "autoplay": "idle",
+        "animations": [
+          {
+            "name": "idle",
+            "loop": "Loop",
+            "frames": [
+              [
+                0,
+                0,
+                16,
+                16
+              ],
+              [
+                16,
+                0,
+                16,
+                16
+              ],
+              [
+                32,
+                0,
+                16,
+                16
+              ],
+              [
+                48,
+                0,
+                16,
+                16
+              ]
+            ],
+            "fps": 6
+          },
+          {
+            "name": "hop",
+            "loop": "Once",
+            "frames": [
+              [
+                0,
+                16,
+                16,
+                16
+              ],
+              [
+                16,
+                16,
+                16,
+                16
+              ],
+              [
+                32,
+                16,
+                16,
+                16
+              ],
+              [
+                48,
+                16,
+                16,
+                16
+              ]
+            ],
+            "durations": [
+              0.08,
+              0.12,
+              0.16,
+              0.1
+            ],
+            "events": {
+              "3": "land"
+            }
+          },
+          {
+            "name": "hurt",
+            "loop": "Once",
+            "frames": [
+              [
+                0,
+                32,
+                16,
+                16
+              ],
+              [
+                16,
+                32,
+                16,
+                16
+              ]
+            ],
+            "fps": 8
+          }
+        ],
+        "stateMachine": {
+          "states": [
+            {
+              "name": "Idle",
+              "clip": "idle"
+            },
+            {
+              "name": "Patrol",
+              "clip": "idle",
+              "blend": {
+                "param": "speed",
+                "entries": [
+                  [
+                    0,
+                    "idle"
+                  ],
+                  [
+                    0.5,
+                    "hop"
+                  ]
+                ]
+              },
+              "speedParam": "speed",
+              "speed": 2
+            },
+            {
+              "name": "Jump",
+              "clip": "hop"
+            },
+            {
+              "name": "Hurt",
+              "clip": "hurt"
+            }
+          ],
+          "transitions": [
+            {
+              "from": "Idle",
+              "to": "Patrol",
+              "exit": 0.9,
+              "when": [
+                [
+                  "speed",
+                  "Greater",
+                  0.1
+                ]
+              ]
+            },
+            {
+              "from": "Patrol",
+              "to": "Idle",
+              "when": [
+                [
+                  "speed",
+                  "Less",
+                  0.1
+                ]
+              ]
+            },
+            {
+              "from": "Patrol",
+              "to": "Jump",
+              "exit": 0.9,
+              "when": [
+                [
+                  "grounded",
+                  "IsTrue",
+                  0
+                ]
+              ]
+            },
+            {
+              "from": "Jump",
+              "to": "Idle",
+              "exit": 1
+            },
+            {
+              "to": "Hurt",
+              "when": [
+                [
+                  "hit",
+                  "Trigger",
+                  0
+                ]
+              ]
+            },
+            {
+              "from": "Hurt",
+              "to": "Idle",
+              "exit": 1
+            }
+          ],
+          "params": {
+            "speed": 0.6,
+            "grounded": 1
+          }
+        }
+      },
+      "meta": {
+        "editor.graph": "*any=40,290;Hurt=340,290;Idle=40,40;Jump=640,40;Patrol=340,165"
+      }
+    },
+    {
+      "type": "Sprite2D",
+      "name": "Torch",
+      "props": {
+        "position": [
+          440,
+          264
+        ],
+        "texture": "sprites/torch.png"
+      }
+    },
+    {
+      "type": "LightNode2D",
+      "name": "TorchLight",
+      "props": {
+        "position": [
+          440,
+          258
+        ],
+        "color": "#FFB347FF",
+        "intensity": 1.5,
+        "radius": 120,
+        "flicker": 0.25
+      }
+    },
+    {
+      "type": "LightNode2D",
+      "name": "HeroLight",
+      "props": {
+        "position": [
+          96,
+          268
+        ],
+        "color": "#9AE3FFFF",
+        "intensity": 0.9,
+        "radius": 90
+      }
+    },
+    {
+      "type": "LightNode2D",
+      "name": "Moon",
+      "props": {
+        "position": [
+          560,
+          40
+        ],
+        "color": "#C9C4F0FF",
+        "intensity": 0.8,
+        "radius": 260,
+        "shadows": false
+      }
+    },
+    {
+      "type": "Skeleton2D",
+      "name": "Robot",
+      "props": {
+        "position": [
+          552,
+          265
+        ],
+        "z": 4,
+        "texture": "sprites/robot.png",
+        "bones": [
+          {
+            "name": "Hip",
+            "rest": [
+              0,
+              0
+            ],
+            "length": 18,
+            "region": [
+              0,
+              0,
+              18,
+              14
+            ],
+            "pivot": [
+              0,
+              7
+            ],
+            "restRotation": -1.5707963267948966
+          },
+          {
+            "name": "Head",
+            "rest": [
+              18,
+              0
+            ],
+            "length": 12,
+            "region": [
+              20,
+              0,
+              12,
+              12
+            ],
+            "pivot": [
+              0,
+              6
+            ],
+            "parent": "Hip",
+            "drawOrder": 1
+          },
+          {
+            "name": "ArmL",
+            "rest": [
+              15,
+              -7
+            ],
+            "length": 10,
+            "region": [
+              34,
+              0,
+              10,
+              4
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "Hip",
+            "restRotation": 2.891592653589793,
+            "drawOrder": -1
+          },
+          {
+            "name": "ForearmL",
+            "rest": [
+              10,
+              0
+            ],
+            "length": 10,
+            "region": [
+              34,
+              6,
+              10,
+              4
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "ArmL",
+            "restRotation": -0.3,
+            "drawOrder": -1
+          },
+          {
+            "name": "ArmR",
+            "rest": [
+              15,
+              7
+            ],
+            "length": 10,
+            "region": [
+              34,
+              0,
+              10,
+              4
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "Hip",
+            "restRotation": 3.391592653589793,
+            "drawOrder": 2,
+            "rotation": 5.0415926535897935
+          },
+          {
+            "name": "ForearmR",
+            "rest": [
+              10,
+              0
+            ],
+            "length": 10,
+            "region": [
+              34,
+              6,
+              10,
+              4
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "ArmR",
+            "restRotation": 0.3,
+            "drawOrder": 2,
+            "rotation": 0.9
+          },
+          {
+            "name": "LegL",
+            "rest": [
+              0,
+              -4
+            ],
+            "length": 11,
+            "region": [
+              46,
+              0,
+              11,
+              5
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "Hip",
+            "restRotation": 3.141592653589793,
+            "drawOrder": -1
+          },
+          {
+            "name": "ShinL",
+            "rest": [
+              11,
+              0
+            ],
+            "length": 11,
+            "region": [
+              46,
+              7,
+              11,
+              5
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "LegL",
+            "drawOrder": -1
+          },
+          {
+            "name": "LegR",
+            "rest": [
+              0,
+              4
+            ],
+            "length": 11,
+            "region": [
+              46,
+              0,
+              11,
+              5
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "Hip",
+            "restRotation": 3.141592653589793,
+            "drawOrder": 1
+          },
+          {
+            "name": "ShinR",
+            "rest": [
+              11,
+              0
+            ],
+            "length": 11,
+            "region": [
+              46,
+              7,
+              11,
+              5
+            ],
+            "pivot": [
+              0,
+              2
+            ],
+            "parent": "LegR",
+            "drawOrder": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "Sprite2D",
+      "name": "Goal",
+      "props": {
+        "position": [
+          600,
+          272
+        ],
+        "texture": "sprites/flag.png"
+      }
+    },
+    {
+      "type": "Label",
+      "name": "Title",
+      "props": {
+        "position": [
+          320,
+          40
+        ],
+        "z": 10,
+        "text": "WORLD 1-1  RUINS",
+        "color": "#ECEAF7FF",
+        "fontScale": 2,
+        "alignX": 0.5
+      }
+    },
+    {
+      "type": "Label",
+      "name": "Hint",
+      "props": {
+        "position": [
+          320,
+          74
+        ],
+        "z": 10,
+        "text": "reach the flag",
+        "color": "#9C97C4FF",
+        "alignX": 0.5
+      }
+    },
+    {
+      "type": "AnimationPlayer",
+      "name": "Animator",
+      "props": {
+        "autoplay": "ambient",
+        "clips": [
+          {
+            "name": "ambient",
+            "loop": "Loop",
+            "length": 2,
+            "tracks": [
+              {
+                "path": "Coins",
+                "prop": "position:y",
+                "kind": "Float",
+                "keys": [
+                  [
+                    0,
+                    12,
+                    0
+                  ],
+                  [
+                    1,
+                    12,
+                    -6
+                  ],
+                  [
+                    2,
+                    0,
+                    0
+                  ]
+                ]
+              },
+              {
+                "path": "Title",
+                "prop": "scale",
+                "kind": "Vector2",
+                "keys": [
+                  [
+                    0,
+                    11,
+                    1,
+                    1
+                  ],
+                  [
+                    1,
+                    12,
+                    1.06,
+                    1.06
+                  ],
+                  [
+                    2,
+                    0,
+                    1,
+                    1
+                  ]
+                ]
+              },
+              {
+                "path": "TorchLight",
+                "prop": "intensity",
+                "kind": "Float",
+                "keys": [
+                  [
+                    0,
+                    3,
+                    1.5
+                  ],
+                  [
+                    0.5,
+                    3,
+                    1.15
+                  ],
+                  [
+                    1.2,
+                    3,
+                    1.65
+                  ],
+                  [
+                    2,
+                    0,
+                    1.5
+                  ]
+                ]
+              },
+              {
+                "path": "Hint",
+                "prop": "modulate:a",
+                "kind": "Float",
+                "keys": [
+                  [
+                    0,
+                    12,
+                    1
+                  ],
+                  [
+                    1,
+                    12,
+                    0.45
+                  ],
+                  [
+                    2,
+                    0,
+                    1
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "name": "robot_wave",
+            "loop": "Loop",
+            "length": 1.2,
+            "tracks": [
+              {
+                "path": "Robot",
+                "prop": "bone:ArmR:rotation",
+                "kind": "Angle",
+                "keys": [
+                  [
+                    0,
+                    12,
+                    4.741592653589793
+                  ],
+                  [
+                    0.6,
+                    12,
+                    5.441592653589793
+                  ],
+                  [
+                    1.2,
+                    0,
+                    4.741592653589793
+                  ]
+                ]
+              },
+              {
+                "path": "Robot",
+                "prop": "bone:ForearmR:rotation",
+                "kind": "Angle",
+                "keys": [
+                  [
+                    0,
+                    21,
+                    0.4
+                  ],
+                  [
+                    0.3,
+                    21,
+                    1.1
+                  ],
+                  [
+                    0.6,
+                    21,
+                    0.4
+                  ],
+                  [
+                    0.9,
+                    21,
+                    1.1
+                  ],
+                  [
+                    1.2,
+                    0,
+                    0.4
+                  ]
+                ]
+              },
+              {
+                "path": "Robot",
+                "prop": "bone:Head:rotation",
+                "kind": "Angle",
+                "keys": [
+                  [
+                    0,
+                    12,
+                    0
+                  ],
+                  [
+                    0.6,
+                    12,
+                    -0.18
+                  ],
+                  [
+                    1.2,
+                    0,
+                    0
+                  ]
+                ]
+              },
+              {
+                "path": "Robot",
+                "prop": "bone:Hip:position",
+                "kind": "Vector2",
+                "keys": [
+                  [
+                    0,
+                    12,
+                    0,
+                    0
+                  ],
+                  [
+                    0.6,
+                    12,
+                    0,
+                    -2
+                  ],
+                  [
+                    1.2,
+                    0,
+                    0,
+                    0
+                  ]
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

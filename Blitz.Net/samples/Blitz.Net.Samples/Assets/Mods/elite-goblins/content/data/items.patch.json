@@ -1,0 +1,4 @@
+{
+  "coin": { "value": 5 },
+  "potion": { "value": 25, "count": 3 }
+}

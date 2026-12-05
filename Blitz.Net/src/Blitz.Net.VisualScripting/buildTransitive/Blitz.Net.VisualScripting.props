@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Blitz.Net.VisualScripting: feeds every *.bvs.json in the project to the source generator, which emits one
+    CompiledVisualScript subclass per graph. Set BlitzVisualScriptCompile=false to ship graphs interpreted only.
+  -->
+  <PropertyGroup>
+    <BlitzVisualScriptCompile Condition="'$(BlitzVisualScriptCompile)' == ''">true</BlitzVisualScriptCompile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BlitzVisualScriptCompile)' == 'true'">
+    <AdditionalFiles Include="**/*.bvs.json" Exclude="$(DefaultItemExcludes);bin/**;obj/**" />
+    <CompilerVisibleProperty Include="RootNamespace" />
+    <CompilerVisibleProperty Include="BlitzVisualScriptNamespace" />
+  </ItemGroup>
+</Project>

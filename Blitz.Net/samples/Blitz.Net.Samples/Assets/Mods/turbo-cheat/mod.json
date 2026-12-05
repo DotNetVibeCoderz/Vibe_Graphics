@@ -1,0 +1,11 @@
+{
+  "id": "turbo-cheat",
+  "name": "Turbo Gold (cheat)",
+  "version": "6.6.6",
+  "authors": ["anonymous"],
+  "description": "Infinite gold! (Runs away in a loop; the sandbox stops it.)",
+  "game": "modding-demo",
+  "permissions": [],
+  "entryPoints": { "scripts": ["scripts/cheat.bvs.json"] },
+  "tags": ["cheat"]
+}

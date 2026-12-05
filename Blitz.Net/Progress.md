@@ -2,84 +2,96 @@
 
 Development tracking for Blitz.Net. The roadmap is in [PLAN.md](PLAN.md).
 
-## Snapshot: 2026-12-04, v0.1.0
+## Snapshot: 2026-12-05, v1.0.0
 
 | Measure | Value |
 |---|---|
-| C# source | ~32,400 lines across 9 libraries, 1 CLI, 4 templates, 3 sample apps and 6 test projects |
-| Rust source | ~1,400 lines (`native/blitz_native`: Rapier physics, A*, particle kernel) |
-| Tests | **253 passed**, 0 failed, 5 skipped (the live LLM tests skip unless `BLITZ_LLM_*` is set) |
-| Build | `dotnet build Blitz.Net.slnx -c Release`: 0 warnings, 0 errors |
-| Docs | 16 guides × 2 languages (EN / ID), README in both languages, 30 screenshots |
-| Gallery demos | 13, all running in both the desktop and the web gallery |
+| Projects | 62 in `Blitz.Net.slnx`: 30 libraries, 6 editor/tool apps, 5 sample apps, 21 test projects |
+| Rust | 3 crates: `blitz_native` (Rapier physics, A*, particles), `blitz_gpu` (wgpu backend, GI), `blitz_assets` (BC compression, image/audio processing) |
+| Tests | **880 passed**, 0 failed, 5 skipped (the live LLM tests skip unless `BLITZ_LLM_*` is set) |
+| Build | `dotnet build Blitz.Net.slnx -c Release --no-incremental`: 0 warnings, 0 errors |
+| Docs | 32 guides × 2 languages (EN / ID) |
+| Gallery demos | 23 |
 
 ### Tests per project
 
-| Project | Passed | Highlights |
-|---|---|---|
-| `Blitz.Net.Tests` | 32 | PNG round trip, blending math, parallel = single-threaded raster, zero-alloc parallel batch, ECS queries and scheduler stages, scene lifecycle and JSON round trip, tilemap streaming and autotiling, fixed-step cap |
-| `Blitz.Net.Physics.Tests` | 39 | free fall vs the analytic result, stacking without drift, character controller (seams, walls, tunnelling at 20,000 u/s), sensors, joints, determinism, zero allocations |
-| `Blitz.Net.Native.Tests` | 46 | the same world tests on Rapier, native A* = reference Dijkstra on ~400 queries, native particle kernel = managed kernel, ABI layout checks |
-| `Blitz.Net.Audio.Tests` | 21 | mixer math, filters' frequency response, limiter, spatial attenuation, **0-byte `Render`**, thread safety, FFT |
-| `Blitz.Net.Networking.Tests` | 20 | rollback convergence over 900 frames at 60 ms ± 30 ms with 15% loss, desync detection, reliable delivery at 25% loss, lag compensation |
-| `Blitz.Net.AI.Tests` | 95 (+5 live) | A* = brute-force Dijkstra on 600 grids, 0-alloc A* and behavior tree ticks, generators always connected, LLM clients against fake HTTP; live runs verified against Azure OpenAI (gpt-5-mini) and Anthropic (claude-sonnet-5-5) |
-
-### Performance (Release, 640×360, Windows x64)
-
-| Workload | Result |
+| Project | Passed |
 |---|---|
-| Sprite stress (6,000 sprites) | ~7.7 ms / frame |
-| Lighting demo (8 lights, soft shadows, bloom) | ~18 ms / frame |
-| Particles demo | ~3.5 ms / frame |
-| Infinite tilemap | ~1.8 ms / frame |
-| Audio Lab / Rollback demos | 1.8 ms / 1.0 ms per frame |
-| Physics, 323 settled bodies | managed 0.6–0.9 ms, Rapier 0.03 ms per step |
-| Physics, 2,000 bodies in a pit | managed 6.9 ms, Rapier 3.5 ms per step |
-| Particles, 1M with attractor | managed SIMD 7.0 ms, Rust (multithreaded) 4.2 ms |
-| Flocking, 10k boids (AI module) | 4.2 ms / step |
+| `Blitz.Net.Tests` (core) | 40 |
+| `Blitz.Net.Physics.Tests` / `Blitz.Net.Native.Tests` | 39 / 46 |
+| `Blitz.Net.Gpu.Tests` | 38 |
+| `Blitz.Net.ShaderGraph.Tests` | 144 |
+| `Blitz.Net.Content.Tests` | 23 |
+| `Blitz.Net.Importers.Tests` / `Blitz.Net.Audio.Codecs.Tests` / `Blitz.Net.Audio.Tests` | 36 / 13 / 21 |
+| `Blitz.Net.Networking.Tests` / `Blitz.Net.Online.Tests` / `Blitz.Net.Steam.Tests` / `Blitz.Net.ModIo.Tests` | 31 / 20 / 11 / 12 |
+| `Blitz.Net.AI.Tests` / `Blitz.Net.AI.Content.Tests` / `Blitz.Net.RL.Tests` | 95 (+5 live) / 44 / 11 |
+| `Blitz.Net.VisualScripting.Tests` | 39 |
+| `Blitz.Net.Modding.Tests` | 134 |
+| `Blitz.Net.Editor.Tests` / `Blitz.Net.Editor.Tools.Tests` | 18 / 23 |
+| `Blitz.Net.Mobile.Tests` | 42 |
+
+### Performance highlights (Windows x64, Intel UHD 620 for GPU numbers)
+
+| Workload | CPU | GPU (deferred readback) |
+|---|---|---|
+| 10k sprites | 12.5 ms | 2.2 ms |
+| 50k sprites | 60.7 ms | 9.6 ms |
+| 100k sprites | 149.0 ms | 20.0 ms |
+| Lighting demo scene | 27.9 ms | 3.4 ms |
+| Radiance-cascades GI | – | 8–10 ms |
+| Physics, 323 settled bodies | managed 0.6–0.9 ms | Rapier 0.03 ms |
 
 ## Log
 
-### 2026-12-04: v0.1.0 feature-complete foundation
+### 2026-12-05: v1.0.0, milestones 2–5
 
-- **Core (`Blitz.Net`):**
-  - Rendering and lighting: game loop, software rasterizer with parallel bands, sprite batch, lighting with shadow maps, post effects.
-  - World model: scene tree, ECS with a parallel scheduler, chunked tilemaps with autotiling.
-  - Animation and particles: sprite and keyframe animation with state machines, tweens and skeletons; SIMD particles.
-  - Input and assets.
-  - Added a persistent `WorkerPool` and `ParallelWork`, which make the per-frame raster dispatch allocation-free (it used to allocate ~2.2 KB per `End()`).
-- **Hosts:**
-  - Desktop host on Avalonia (`BlitzView`, `BlitzDesktop`).
-  - Browser host on Blazor WebAssembly (`<BlitzCanvas>`) with `MemoryView` blits and Web Audio.
-  - Fixed two browser bugs: an anonymous type sent through JS interop failed under trimming, and `MemoryView.copyTo` needs a `Uint8Array`, not a `Uint8ClampedArray`.
-- **Modules:**
-  - Physics: managed solver and Rapier backends.
-  - Rust native module with a C ABI and managed fallbacks.
-  - Audio: mixer, effects, SFX synth, OpenAL output.
-  - Networking: client/server, rollback, lag compensation.
-  - AI: behavior trees, navigation, procedural generation, LLM dialogue, level generator and code assistant.
-- **Tooling:**
-  - The `blitz` CLI: new, run, build `--aot`/`--web`, atlas pack/grid, doctor, ai.
-  - Four `dotnet new` templates, each verified by building against locally packed packages.
-  - NuGet metadata with an icon generated through the rodin MCP server.
-- **Samples:** a Game & Animation Gallery for Avalonia and for Blazor with 13 demos, embedded source view, EN/ID UI and frame-time strip.
-- **Docs:** bilingual guides, READMEs, PLAN, LICENSE, screenshots.
-- **CI:** GitHub Actions workflow `blitznet.yml`.
-  - Builds the native module for win-x64, linux-x64, osx-arm64 and osx-x64.
-  - Tests on Windows (Linux run is informational).
-  - Packs every package and pushes to NuGet with the `NUGET_API_KEY` secret.
+- **Editor (M2)**:
+  - Dockable Avalonia editor: scene tree, reflection-free inspector, asset browser, gizmos with snapping, undo/redo, prefabs, play mode.
+  - CPU profiler with per-node and per-system timings, and a frame debugger built on `SpriteBatch.Observer`.
+  - Roslyn script console and `dotnet watch` integration.
+  - Plugin SDK. Built on it: tilemap palette and brushes (terrain autotiling), keyframe timeline, sprite frames, state machine graph and bone posing with IK.
+  - Tilemaps, lights, animation clips, state machines, animated sprites and skeletons now serialize in core.
+- **GPU and content (M3)**:
+  - wgpu backend (`Blitz.Net.Gpu`, Rust `blitz_gpu`): instanced sprites, HDR, GPU lighting and post effects, WGSL materials, native window presenter. 4–8× faster than the CPU path on integrated graphics.
+  - Shader graph (60 nodes) compiling to WGSL, with a CPU preview and an editor panel.
+  - Radiance-cascades GI.
+  - Importers for Tiled, Aseprite, Spine and DragonBones. OGG and MP3 decoding with streaming.
+  - Asset pipeline (`Blitz.Net.Content`, Rust `blitz_assets`): BC compression and incremental `content.json` builds through MSBuild and `blitz assets`.
+- **Scripting, modding, AI content (M4)**:
+  - Visual scripting: interpreter with breakpoints and stepping, a C# source generator with identical traces, and an editor panel with live debugging.
+  - Modding: manifests and dependency resolution, signing, VFS overrides and JSON merge patches, sandboxed scripted mods with budgets, assembly plugins with unload, and a mod manager connected to Steam Workshop and mod.io.
+  - AI asset generation: online image providers plus an offline generator, a pixel-art pipeline, Blob47 tilesets and an editor panel.
+  - RLNet integration: environments, vectorised training, policy nodes and playtest bots.
+- **Platforms and online (M5)**:
+  - Android host verified on an emulator: multi-touch, virtual controls, gestures, AudioTrack output, lifecycle. iOS host builds on macOS CI.
+  - `blitz-mobile` template.
+  - Encrypted sessions (ECDH + AES-GCM), NAT punch-through with relay fallback, lobbies and quick-match, and a Native AOT master server.
+  - Steamworks bindings: achievements, Workshop, Datagram Relay transport.
+- **Core additions**:
+  - `SpriteBatch.Backend` / `Observer` with public `DrawCommand`.
+  - Lighting and post-processing backends.
+  - `Diagnostics.Profiler` and `Log`.
+  - Multi-touch `InputState`.
+  - Dirty-region texture tracking.
+  - `AssetManager.InsertSource` / `RemoveSource`.
+- **CI**: Rust builds for 3 crates × 4 RIDs, Android build and pack with an informational emulator smoke test, iOS build and pack on macOS, and publishing of all packages.
 
-## Known limitations (tracked in PLAN.md)
+### 2026-12-04: v0.1.0, foundation
 
-- **Rendering:** CPU rasterizer only, so there are no programmable shaders. The wgpu backend is milestone 3.
-- **Editor:** no editor yet (milestone 2). The galleries and `BlitzView` are the building blocks.
-- **Assets:**
-  - WAV is the only audio format.
-  - No Tiled, Aseprite or Spine importers yet.
-  - Bitmap fonts only.
-- **Web audio:** the browser host uses `ScriptProcessorNode`, which works but is deprecated. Moving to an `AudioWorklet` is planned.
-- **Native binaries:** only win-x64 has been built locally. CI builds the other desktop RIDs; mobile and WebAssembly use the managed fallbacks.
-- **Networking:** no encryption, NAT punch-through or matchmaking.
+The core engine, hosts, physics + Rust, audio, networking, AI, CLI, templates, galleries, docs and CI. Published to NuGet as 0.1.0.
+
+## Verified vs unverified
+
+| Feature | Status |
+|---|---|
+| Android | runs on an emulator (API 35); audio not heard (emulator ran with `-noaudio`) |
+| iOS | compiles; built only on macOS CI |
+| GPU backend | run on Windows / DX12; Linux / macOS built by CI |
+| Steam, mod.io | tested against fakes and recorded-style fixtures; no live Steam client or mod.io key |
+| NAT punch-through | simulated NATs and localhost only |
+| AI image generation | no image model deployment was available; offline generator and HTTP clients tested with fakes |
+| Importers | validated with self-authored files, not exports from Tiled / Aseprite / Spine / DragonBones |
+| Console ports | not possible without licensed SDKs (NDA) |
 
 ---
 

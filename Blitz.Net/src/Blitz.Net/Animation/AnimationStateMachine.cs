@@ -81,6 +81,126 @@ public sealed class AnimationStateMachine
         return t;
     }
 
+    /// <summary>States in the order added. The first one is the entry state.</summary>
+    public IReadOnlyCollection<AnimationState> States => _states.Values;
+    /// <summary>Transitions in evaluation order.</summary>
+    public IReadOnlyList<AnimationTransition> Transitions => _transitions;
+    /// <summary>Current parameter values (saved as the initial values).</summary>
+    public IReadOnlyDictionary<string, float> Parameters => _params;
+    /// <summary>The state the machine starts in (the first state added).</summary>
+    public string? EntryState => _states.Count > 0 ? _states.Keys.First() : null;
+
+    public AnimationState? GetState(string name) => _states.GetValueOrDefault(name);
+
+    /// <summary>Goes back to the entry state without touching an animator (call <see cref="Update"/> to apply it).</summary>
+    public void Reset()
+    {
+        CurrentState = EntryState;
+        PreviousState = null;
+        TimeInState = 0;
+        _triggers.Clear();
+    }
+
+    /// <summary>
+    /// Writes the machine as JSON: <c>{"states":[…],"transitions":[…],"params":{…}}</c>. Callbacks
+    /// (<see cref="AnimationState.OnEnter"/>/<see cref="AnimationState.OnExit"/>) are code-only and not written.
+    /// </summary>
+    public void Write(System.Text.Json.Utf8JsonWriter w)
+    {
+        w.WriteStartObject();
+        w.WriteStartArray("states");
+        foreach (var s in _states.Values)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", s.Name);
+            if (s.Clip != null) w.WriteString("clip", s.Clip);
+            if (s.BlendTree is { } bt)
+            {
+                w.WriteStartObject("blend");
+                w.WriteString("param", bt.Parameter);
+                w.WriteStartArray("entries");
+                foreach (var (t, c) in bt.Entries) { w.WriteStartArray(); w.WriteNumberValue(t); w.WriteStringValue(c); w.WriteEndArray(); }
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            if (s.SpeedParameter != null) w.WriteString("speedParam", s.SpeedParameter);
+            if (s.SpeedMultiplier != 1f) w.WriteNumber("speed", s.SpeedMultiplier);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteStartArray("transitions");
+        foreach (var t in _transitions)
+        {
+            w.WriteStartObject();
+            if (t.From != null) w.WriteString("from", t.From);
+            w.WriteString("to", t.To);
+            if (t.ExitTime is { } exit) w.WriteNumber("exit", exit);
+            if (t.SyncTime) w.WriteBoolean("sync", true);
+            if (t.Conditions.Count > 0)
+            {
+                w.WriteStartArray("when");
+                foreach (var c in t.Conditions)
+                {
+                    w.WriteStartArray(); w.WriteStringValue(c.Parameter); w.WriteStringValue(c.Op.ToString()); w.WriteNumberValue(c.Value); w.WriteEndArray();
+                }
+                w.WriteEndArray();
+            }
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        if (_params.Count > 0)
+        {
+            w.WriteStartObject("params");
+            foreach (var (k, v) in _params) w.WriteNumber(k, v);
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    /// <summary>Builds a machine from JSON written by <see cref="Write"/>. Transitions to unknown states are dropped.</summary>
+    public static AnimationStateMachine Read(System.Text.Json.JsonElement e)
+    {
+        var sm = new AnimationStateMachine();
+        if (e.ValueKind != System.Text.Json.JsonValueKind.Object) return sm;
+        if (e.TryGetProperty("states", out var states))
+            foreach (var s in states.EnumerateArray())
+            {
+                BlendTree1D? blend = null;
+                if (s.TryGetProperty("blend", out var b))
+                {
+                    blend = new BlendTree1D(b.TryGetProperty("param", out var bp) ? bp.GetString() ?? "" : "");
+                    if (b.TryGetProperty("entries", out var entries))
+                        foreach (var en in entries.EnumerateArray()) blend.Add(en[0].GetSingle(), en[1].GetString() ?? "");
+                }
+                string name = s.GetProperty("name").GetString() ?? "State";
+                string? clip = s.TryGetProperty("clip", out var c) ? c.GetString() : null;
+                if (clip == null && (blend == null || blend.Entries.Count == 0)) clip = name;
+                sm.AddState(new AnimationState
+                {
+                    Name = name,
+                    Clip = clip,
+                    BlendTree = blend is { Entries.Count: > 0 } ? blend : null,
+                    SpeedParameter = s.TryGetProperty("speedParam", out var sp) ? sp.GetString() : null,
+                    SpeedMultiplier = s.TryGetProperty("speed", out var sm2) ? sm2.GetSingle() : 1f,
+                });
+            }
+        if (e.TryGetProperty("transitions", out var transitions))
+            foreach (var t in transitions.EnumerateArray())
+            {
+                string to = t.GetProperty("to").GetString() ?? "";
+                string? from = t.TryGetProperty("from", out var f) ? f.GetString() : null;
+                if (!sm._states.ContainsKey(to) || (from != null && !sm._states.ContainsKey(from))) continue;
+                var tr = sm.AddTransition(from, to, t.TryGetProperty("exit", out var ex) ? ex.GetSingle() : null, t.TryGetProperty("sync", out var sy) && sy.GetBoolean());
+                if (t.TryGetProperty("when", out var when))
+                    foreach (var w in when.EnumerateArray())
+                        if (Enum.TryParse<CompareOp>(w[1].GetString(), out var op))
+                            tr.Conditions.Add(new TransitionCondition(w[0].GetString() ?? "", op, w.GetArrayLength() > 2 ? w[2].GetSingle() : 0));
+            }
+        if (e.TryGetProperty("params", out var ps))
+            foreach (var p in ps.EnumerateObject()) sm._params[p.Name] = p.Value.GetSingle();
+        return sm;
+    }
+
     public void SetFloat(string name, float v) => _params[name] = v;
     public void SetBool(string name, bool v) => _params[name] = v ? 1 : 0;
     public void SetInt(string name, int v) => _params[name] = v;

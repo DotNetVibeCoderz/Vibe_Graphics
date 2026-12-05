@@ -35,8 +35,10 @@ namespace Blitz.Net.Cli
                     "run" => Run(rest),
                     "build" or "publish" => Build(rest),
                     "atlas" => Atlas.Execute(rest),
+                    "assets" => Assets.Execute(rest),
                     "doctor" => Doctor.Execute(),
                     "ai" => await AiCommand.ExecuteAsync(rest),
+                    "mod" => await ModCommand.ExecuteAsync(rest),
                     "info" or "--version" or "-v" => Info(),
                     _ => Unknown(args[0]),
                 };
@@ -55,7 +57,7 @@ namespace Blitz.Net.Cli
                 Usage: blitz <command> [options]
 
                 Commands:
-                  new <kind> <Name> [-o <dir>]     Create a project. Kinds: desktop, web, ecs, server
+                  new <kind> <Name> [-o <dir>]     Create a project. Kinds: desktop, web, ecs, server, mobile
                   templates install                Install the Blitz.Net project templates (dotnet new)
                   run [project]                    Build and run a game (Debug)
                   build [project] [--aot] [--web] [-r <rid>] [-o <dir>]
@@ -65,8 +67,15 @@ namespace Blitz.Net.Cli
                                                    Pack every PNG in a folder into one atlas + JSON
                   atlas grid <sheet.png> <cellW> <cellH> [-o <atlas.json>] [--prefix <name>]
                                                    Slice a sprite sheet into named regions
+                  assets <build|clean|watch> [content.json] [-o <dir>] [--force]
+                                                   Run the content pipeline: atlases, BC7 textures, audio
                   doctor                           Check .NET, workloads, Rust and templates
                   ai <prompt> [--provider <p>]     Ask the Blitz.Net AI assistant (needs an API key)
+                  ai image "<desc>" [--kind sprite|icon|tile|tileset|edges16|sheet] [-o <dir>]
+                                                   Generate game art (offline procedural without an image provider)
+                  mod <new|validate|pack|keygen|publish> ...
+                                                   Create, check, package, sign and upload mods
+                                                   (.blitzmod; Steam Workshop and mod.io)
                   info                             Show the version and credits
 
                 Examples:
@@ -99,6 +108,7 @@ namespace Blitz.Net.Cli
             ["web"] = "blitz-web",
             ["ecs"] = "blitz-ecs",
             ["server"] = "blitz-server",
+            ["mobile"] = "blitz-mobile",
         };
 
         private static int New(string[] args)

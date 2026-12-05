@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Gpu</RootNamespace>
+    <PackageId>Blitz.Net.Gpu</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net GPU backend (Rust + wgpu: Vulkan, DX12, Metal, GL): a drop-in IRenderBackend for SpriteBatch with instanced sprites, HDR, GPU 2D lighting with shadows, GPU bloom/vignette/grade/scanlines, custom WGSL materials and an optional native window presenter. Falls back to the CPU rasterizer when no adapter is available. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);wgpu;gpu;vulkan;dx12;metal;wgsl</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Gpu.Tests" />
+  </ItemGroup>
+
+  <Import Project="BlitzGpu.targets" />
+
+</Project>

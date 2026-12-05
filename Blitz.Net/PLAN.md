@@ -1,7 +1,7 @@
 # Blitz.Net roadmap
 
 *Modern 2D Game Engine for .NET, Supercharged by Rust.*
-Status keys: ✅ done · 🚧 in progress · 📋 planned. Progress details are in [Progress.md](Progress.md).
+Status keys: ✅ done · 🔶 done with caveats (see the note) · ⛔ blocked outside the project's control · 📋 planned. Progress details are in [Progress.md](Progress.md).
 
 ## Milestone 1: Foundation (v0.1) ✅
 
@@ -13,50 +13,67 @@ Status keys: ✅ done · 🚧 in progress · 📋 planned. Progress details are 
 | Post effects | bloom, vignette, color grade, scanlines | ✅ |
 | Scene | node tree, lifecycle, groups, z-order, culling, canvas layers, JSON scenes, prefabs, nested scenes | ✅ |
 | ECS | sparse-set world, ref queries, parallel queries, command buffer, scheduler with read/write stages | ✅ |
-| Jobs | struct jobs on the thread pool, browser fallback | ✅ |
-| Tilemaps | chunked infinite maps, streaming, baking, animated tiles, Edges16 / Blob47 / Wang autotiling, collision & nav extraction | ✅ |
-| Animation | sprite animation, state machine + 1D blend tree, tweens, keyframe clips, cut-out skeletons | ✅ |
-| Particles | SoA buffers, SIMD kernel, presets, pluggable kernels | ✅ |
-| Input & assets | keyboard / mouse / touch / gamepad / text, action maps; file / embedded / memory / HTTP sources | ✅ |
+| Tilemaps, animation, particles | chunked infinite maps, autotiling; sprite animation, state machines, tweens, keyframes, skeletons; SIMD particles | ✅ |
 | Hosts | Avalonia desktop, Blazor WebAssembly, headless | ✅ |
-| Physics | managed solver + Rapier (Rust) backend, character controller, areas, joints, queries | ✅ |
-| Native (Rust) | C ABI, `LibraryImport` bindings, physics, A*, particle kernel, managed fallbacks | ✅ |
-| Audio | mixer, buses, EQ / reverb / delay / compressor / limiter, spatial audio, SFX synth, sequencer, OpenAL output, Web Audio | ✅ |
-| Networking | UDP + loopback transports, reliable channels, client/server, dedicated server host, rollback netcode, lag compensation | ✅ |
-| AI | behavior trees, FSM, utility AI, steering & flocking, A* / flow fields / navmesh, procedural generation, LLM clients, NPC dialogue, level generator, code assistant | ✅ |
-| Tooling | `blitz` CLI, `dotnet new` templates, NuGet packages with icon | ✅ |
-| Samples | Game & Animation Gallery for Avalonia and Blazor, 13+ live demos | ✅ |
-| Docs | bilingual (EN / ID) guides for every module, screenshots | ✅ |
+| Physics, native | managed solver + Rapier (Rust), C ABI with managed fallbacks | ✅ |
+| Audio, networking, AI | mixer and effects; client/server, rollback, lag compensation; behavior, navigation, procedural, LLM features | ✅ |
+| Tooling, samples, docs | `blitz` CLI, templates, NuGet; Game & Animation Gallery (Avalonia + Blazor); bilingual docs | ✅ |
 
-## Milestone 2: Editor (v0.2) 📋
+## Milestone 2: Editor (v0.2) ✅
 
-- 📋 Avalonia editor shell with docking (scene tree, inspector, asset browser, console), reusing `BlitzView` as the viewport.
-- 📋 Scene editor: gizmos, snapping, prefab editing, undo/redo.
-- 📋 Tilemap editor: brushes, rule-tile painting, layers.
-- 📋 Animation editor: timeline for `AnimationClip`, state machine graph, bone posing.
-- 📋 CPU profiler (per system and node timings, which the engine already collects) and a frame debugger.
-- 📋 Hot reload of C# gameplay code through `dotnet watch` and Roslyn scripting for in-editor snippets.
+| Area | Scope | Status |
+|---|---|---|
+| Shell | Avalonia editor with docking (persisted layout), scene tree, inspector (reflection-free, via `Save`/`Load`), asset browser, console | ✅ |
+| Scene editing | gizmos (move / rotate / scale), snapping, box and multi-select, drag-and-drop sprites and prefabs, undo/redo | ✅ |
+| Prefabs | save branch as prefab, open, apply, revert | ✅ |
+| Play mode | play a clone of the scene in the Game view, pause, frame step, exceptions contained | ✅ |
+| Tilemap editor | palette, brushes (pencil, rect, fill, line, eraser, picker), terrain brush for Edges16 / Blob47 / Wang, layers, tile flags | ✅ |
+| Animation editor | keyframe timeline with easing and live scrubbing, sprite frame editor, state machine graph with live state, bone posing with 2-bone IK | ✅ |
+| Profiling | hierarchical CPU profiler (core `Diagnostics.Profiler`), per-node and per-system timings, frame debugger stepping through draw commands | ✅ |
+| Scripting and reload | Roslyn C# script console, `dotnet watch` hot reload integration, scene reload on file change | 🔶 `dotnet watch` integration was not exercised against a live game project |
+| Extensibility | `Blitz.Net.Editor.Sdk`: panels, viewport tools, inspector extensions, plugins | ✅ |
 
-## Milestone 3: GPU and content pipeline (v0.3) 📋
+## Milestone 3: GPU and content pipeline (v0.3) ✅
 
-- 📋 wgpu rendering backend in the Rust layer behind `SpriteBatch` (Vulkan, Metal, DX12, WebGPU), with GPU instancing and HDR.
-- 📋 Shader graph and custom material system, so post effects move to the GPU.
-- 📋 2D global illumination (radiance cascades) on the GPU path.
-- 📋 Importers: Tiled (`.tmx`/`.tmj`), Aseprite, Spine and DragonBones runtimes on top of `Skeleton2D`, OGG/MP3 streaming audio.
-- 📋 Asset pipeline in Rust: texture compression, atlas baking in builds, audio transcoding.
+| Area | Scope | Status |
+|---|---|---|
+| GPU backend | wgpu (Rust) behind `SpriteBatch.Backend`: instancing, HDR, all blend modes, async readback, native window presenter | 🔶 run on Windows/DX12 only; Linux/macOS built by CI |
+| GPU lighting and post | light map, shadows, bloom, vignette, grade, scanlines on the GPU | ✅ |
+| Materials and shader graph | WGSL materials validated with naga; node-based shader graph (60 nodes) compiling to WGSL, CPU preview, editor panel | ✅ |
+| Global illumination | radiance cascades on the GPU with emissive maps and bounce | ✅ |
+| Importers | Tiled (TMX/TMJ), Aseprite, Spine JSON, DragonBones | 🔶 validated against self-authored files, not exports from the real editors |
+| Audio codecs | OGG Vorbis, MP3, streaming playback | ✅ |
+| Asset pipeline | Rust `blitz_assets`: BC1/3/7 compression, fast PNG processing, audio transcoding; incremental `content.json` builds via MSBuild and `blitz assets` | ✅ |
 
-## Milestone 4: Visual scripting and modding (v0.4) 📋
+## Milestone 4: Visual scripting, modding, AI content (v0.4) ✅
 
-- 📋 Blueprint-style visual scripting compiled to C# (AOT-safe), with live debugging.
-- 📋 Plugin SDK, a mod loading sandbox, Steam Workshop and mod.io integration.
-- 📋 AI asset generation pipeline (sprites, tiles) wired to the editor; reinforcement-learning agents (RLNet) for testing and NPCs.
+| Area | Scope | Status |
+|---|---|---|
+| Visual scripting | typed graphs, node library, interpreter with breakpoints and step debugging, C# source generator (AOT), editor panel with live debug | ✅ |
+| Modding | mod manifests, dependency resolution, signing, VFS overrides + JSON merge patches, sandboxed scripted mods with budgets, assembly plugins with unload, mod manager, `blitz mod` | ✅ |
+| Steam Workshop and mod.io | Workshop via `Blitz.Net.Steam`; mod.io REST client; both wired into the mod manager | 🔶 tested against fakes only (no Steam client or mod.io key here) |
+| AI asset generation | image generators (OpenAI / Azure / offline procedural), background removal, pixel-art conversion, palettes, seamless tiles, sheet slicing, Blob47 tilesets, editor panel, `blitz ai image` | 🔶 no live image model was available for testing |
+| Reinforcement learning | RLNet integration: Blitz environments, vectorised training, policy nodes, playtest bots | ✅ |
 
-## Milestone 5: Platforms (v1.0) 📋
+## Milestone 5: Platforms and online (v1.0) ✅
 
-- 📋 Android and iOS hosts (touch-first input, mobile audio).
-- 📋 Steam integration (achievements, networking relay).
-- 📋 Console ports through partners.
-- 📋 Networking: NAT punch-through, matchmaking, encryption.
+| Area | Scope | Status |
+|---|---|---|
+| Android | Avalonia.Android host, multi-touch, virtual joystick / buttons / d-pad / gestures, AudioTrack output, lifecycle, gallery app, `blitz-mobile` template | ✅ verified on an emulator |
+| iOS | Avalonia.iOS host, AVAudioEngine output, gallery app | 🔶 compiles; built and packed on macOS CI only |
+| Networking security | ECDH + AES-GCM encrypted sessions, pinned server keys, replay protection | ✅ |
+| NAT and matchmaking | rendezvous + hole punching with relay fallback, lobbies, quick-match with ratings, master server (Native AOT + Docker) | 🔶 tested on simulated NATs and localhost |
+| Steam integration | achievements, stats, Workshop, Steam Datagram Relay transport | 🔶 bindings follow the SDK headers; not run against a real Steam client |
+| Console ports | Switch, PlayStation, Xbox | ⛔ the console SDKs are only available to licensed developers under NDA. Blitz.Net's host contract (`Game.Tick`, `Framebuffer`, `InputState`, `IAudioOutput`) is the porting surface; see [docs/en/hosting.md](docs/en/hosting.md) |
+
+## Next (post-1.0) 📋
+
+- 📋 Real-device iOS and Android performance passes; Android 16 KB page support once SkiaSharp ships it.
+- 📋 Zero-copy GPU presentation inside Avalonia (today the GPU path reads back into the framebuffer).
+- 📋 WebGPU backend for the browser.
+- 📋 Per-instance prefab overrides, multi-object inspector editing.
+- 📋 Steam lobbies and leaderboards, mod.io mod creation, UPnP.
+- 📋 Console ports when a licensed partner is available.
 
 ---
 

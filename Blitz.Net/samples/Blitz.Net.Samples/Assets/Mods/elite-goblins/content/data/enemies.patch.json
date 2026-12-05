@@ -1,0 +1,5 @@
+{
+  "goblin": { "name": "Warlord", "hp": 80, "speed": 44 },
+  "slime": { "name": "Toxic", "hp": 24 },
+  "bat": null
+}

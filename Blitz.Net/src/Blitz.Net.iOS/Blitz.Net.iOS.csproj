@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    iOS host for Blitz.Net (Avalonia.iOS). Builds for real on macOS with the iOS workload (CI: macos-latest).
+    Elsewhere it builds an empty net10.0 placeholder so Blitz.Net.slnx keeps building on Windows and Linux.
+    Force the real build with -p:BlitzMobileIos=true (a Windows machine with the iOS workload can compile this library;
+    linking an app still needs a Mac).
+  -->
+  <PropertyGroup>
+    <BlitzMobileIos Condition="'$(BlitzMobileIos)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">true</BlitzMobileIos>
+    <TargetFramework Condition="'$(BlitzMobileIos)' == 'true'">net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion Condition="'$(BlitzMobileIos)' == 'true'">15.0</SupportedOSPlatformVersion>
+    <RootNamespace>Blitz.Net.iOS</RootNamespace>
+    <PackageId>Blitz.Net.iOS</PackageId>
+    <IsPackable Condition="'$(BlitzMobileIos)' != 'true'">false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>iOS host for Blitz.Net on Avalonia.iOS: MobileGameView (safe area, density, orientation, touch-controls overlay, pause on background), keep-awake and status-bar helpers, and an AVAudioEngine output for the Blitz.Net mixer. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);mobile;ios;touch</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BlitzMobileIos)' != 'true'">
+    <Compile Remove="**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(BlitzMobileIos)' == 'true'">
+    <Compile Include="..\Blitz.Net.Mobile\Hosting\*.cs" Link="Hosting\%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia.iOS" Version="11.3.22" />
+    <ProjectReference Include="..\Blitz.Net.Avalonia\Blitz.Net.Avalonia.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Mobile\Blitz.Net.Mobile.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Audio\Blitz.Net.Audio.csproj" />
+  </ItemGroup>
+
+</Project>

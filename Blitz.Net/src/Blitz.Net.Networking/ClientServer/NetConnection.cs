@@ -15,7 +15,7 @@ public enum NetDelivery : byte
 public enum NetConnectionState { Connecting, Connected, Disconnected }
 
 /// <summary>Why a connection ended.</summary>
-public enum DisconnectReason { None, Timeout, LocalRequest, RemoteRequest, ServerFull, ConnectTimeout }
+public enum DisconnectReason { None, Timeout, LocalRequest, RemoteRequest, ServerFull, ConnectTimeout, HandshakeFailed }
 
 /// <summary>Callback for received messages. The span is only valid during the call.</summary>
 public delegate void NetMessageHandler(NetConnection connection, ReadOnlySpan<byte> message, NetDelivery delivery);
@@ -35,6 +35,11 @@ public sealed class NetConfig
     public double ConnectTimeoutSeconds { get; init; } = 5;
     /// <summary>Server capacity.</summary>
     public int MaxClients { get; init; } = 16;
+    /// <summary>
+    /// Opt-in encryption (ECDH handshake + AES-GCM per packet). Both ends must agree: a secure client cannot talk to a
+    /// plain server or vice versa (the handshake fails with <see cref="DisconnectReason.HandshakeFailed"/>).
+    /// </summary>
+    public NetSecurity? Security { get; init; }
 }
 
 /// <summary>
@@ -102,6 +107,15 @@ public sealed class NetConnection
     public int PendingReliable => (ushort)(_relNextId - _relOldest);
 
     internal ulong Salt;
+    internal SecureChannel? Secure;
+    internal System.Security.Cryptography.ECDiffieHellman? HandshakeKey;
+    internal byte[]? HandshakeData; // client: own public key; server: accept extras (public key + signature)
+
+    /// <summary>True once the handshake established AES-GCM keys for this connection.</summary>
+    public bool IsEncrypted => Secure is not null;
+
+    /// <summary>Packets from this peer dropped because they failed authentication or were replays.</summary>
+    public long PacketsRejected { get; internal set; }
     internal double ConnectStart, LastConnectAttempt;
 
     /// <summary>Largest single message.</summary>
@@ -192,7 +206,7 @@ public sealed class NetConnection
                 _localSeq--; // nothing to send: give the sequence number back
                 return;
             }
-            _host.SendRaw(Address, buffer[..w.BytesWritten]);
+            _host.SendConnectionPacket(this, buffer[..w.BytesWritten]);
             LastSendTime = now;
             PacketsSent++;
             if (!moreWaiting) return;
@@ -325,6 +339,10 @@ public sealed class NetConnection
             if (_relOut[i].Data is { } d) { ArrayPool<byte>.Shared.Return(d); _relOut[i].Data = null!; }
         for (int i = 0; i < _relIn.Length; i++)
             if (_relIn[i].Data is { } d) { ArrayPool<byte>.Shared.Return(d); _relIn[i].Data = null!; }
+        Secure?.Dispose();
+        Secure = null;
+        HandshakeKey?.Dispose();
+        HandshakeKey = null;
     }
 
     public override string ToString() => $"NetConnection #{Id} {Address} {State} rtt={Rtt * 1000:0}ms";

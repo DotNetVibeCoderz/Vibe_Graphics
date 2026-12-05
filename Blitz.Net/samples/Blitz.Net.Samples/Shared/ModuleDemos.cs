@@ -11,9 +11,23 @@ public static partial class ModuleDemos
         RegisterPhysics();
         RegisterAudioAndNetworking();
         RegisterAi();
+        RegisterGpu();
+        RegisterImporters();
+        RegisterOnlineServices();
+        RegisterVisualScripting();
+        RegisterModding();
+        RegisterAiContent();
+        RegisterMobile();
     }
 
     static partial void RegisterPhysics();
     static partial void RegisterAudioAndNetworking();
     static partial void RegisterAi();
+    static partial void RegisterGpu();
+    static partial void RegisterImporters();
+    static partial void RegisterOnlineServices();
+    static partial void RegisterVisualScripting();
+    static partial void RegisterModding();
+    static partial void RegisterAiContent();
+    static partial void RegisterMobile();
 }

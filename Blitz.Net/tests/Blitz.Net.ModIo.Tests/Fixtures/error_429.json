@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 429,
+    "error_ref": 11008,
+    "message": "You have made too many requests in a short period of time, please wait and try again soon."
+  }
+}

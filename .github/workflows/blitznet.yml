@@ -1,7 +1,7 @@
 name: Blitz.Net
 
-# Builds the Rust native module for desktop RIDs, tests every .NET project and publishes the
-# Blitz.Net packages (core, hosts, modules, native with all RIDs, templates, CLI tool) to NuGet.
+# Builds the Rust native libraries (blitz_native, blitz_gpu, blitz_assets) for desktop RIDs, builds the
+# Android and iOS hosts, tests every .NET project and publishes all Blitz.Net packages to NuGet.
 on:
   push:
     branches: [main]
@@ -23,7 +23,7 @@ env:
 
 jobs:
   native:
-    name: Native module (${{ matrix.rid }})
+    name: Native libraries (${{ matrix.rid }})
     strategy:
       fail-fast: false
       matrix:
@@ -31,23 +31,28 @@ jobs:
           - os: windows-latest
             rid: win-x64
             target: x86_64-pc-windows-msvc
-            lib: blitz_native.dll
+            prefix: ""
+            ext: dll
           - os: ubuntu-latest
             rid: linux-x64
             target: x86_64-unknown-linux-gnu
-            lib: libblitz_native.so
+            prefix: lib
+            ext: so
           - os: macos-latest
             rid: osx-arm64
             target: aarch64-apple-darwin
-            lib: libblitz_native.dylib
+            prefix: lib
+            ext: dylib
           - os: macos-latest
             rid: osx-x64
             target: x86_64-apple-darwin
-            lib: libblitz_native.dylib
+            prefix: lib
+            ext: dylib
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: Blitz.Net/native/blitz_native
+        working-directory: Blitz.Net/native
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -57,21 +62,144 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: Blitz.Net/native/blitz_native -> target
+          workspaces: |
+            Blitz.Net/native/blitz_native -> target
+            Blitz.Net/native/blitz_gpu -> target
+            Blitz.Net/native/blitz_assets -> target
           key: ${{ matrix.target }}
 
-      - name: Build
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Linux system libraries
+        # winit (blitz_gpu's native window host) links X11, xkbcommon and Wayland.
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev pkg-config
 
-      - name: Make the dylib relocatable
-        # rustc leaves the build path as the install name; consumers must find it through @rpath.
+      - name: Build
+        run: |
+          mkdir -p ../../out
+          for crate in blitz_native blitz_gpu blitz_assets; do
+            echo "::group::$crate"
+            (cd $crate && cargo build --release --target ${{ matrix.target }})
+            lib=${{ matrix.prefix }}$crate.${{ matrix.ext }}
+            cp $crate/target/${{ matrix.target }}/release/$lib ../../out/
+            echo "::endgroup::"
+          done
+
+      - name: Test (Rust)
+        # Unit tests only on the host target; blitz_gpu's tests need no adapter (material validation, GI math).
+        if: matrix.rid != 'osx-x64'
+        run: |
+          (cd blitz_gpu && cargo test --release --lib)
+          (cd blitz_assets && cargo test --release --lib)
+
+      - name: Make the dylibs relocatable
+        # rustc leaves the build path as the install name; consumers must find them through @rpath.
         if: runner.os == 'macOS'
-        run: install_name_tool -id @rpath/${{ matrix.lib }} target/${{ matrix.target }}/release/${{ matrix.lib }}
+        working-directory: out
+        run: for f in *.dylib; do install_name_tool -id @rpath/$f $f; done
 
       - uses: actions/upload-artifact@v4
         with:
           name: blitz-native-${{ matrix.rid }}
-          path: Blitz.Net/native/blitz_native/target/${{ matrix.target }}/release/${{ matrix.lib }}
+          path: out/*
+          if-no-files-found: error
+
+  android:
+    name: Android (build and pack)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Blitz.Net
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android workload
+        run: dotnet workload install android
+      - name: Build and test
+        run: |
+          dotnet build src/Blitz.Net.Android -c Release -p:BlitzMobile=true -p:SkipNativeBuild=true
+          dotnet test tests/Blitz.Net.Mobile.Tests -c Release -p:SkipNativeBuild=true
+      - name: Pack
+        run: dotnet pack src/Blitz.Net.Android -c Release -p:BlitzMobile=true -p:SkipNativeBuild=true -o mobile-nupkgs
+      - name: Publish the gallery APK (x64 for the emulator)
+        run: dotnet publish samples/Blitz.Net.Mobile.Android -c Release -f net10.0-android -r android-x64 -p:BlitzMobile=true -p:SkipNativeBuild=true -p:AndroidPackageFormat=apk -o apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blitz-mobile-nupkgs-android
+          path: Blitz.Net/mobile-nupkgs
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blitz-mobile-apk
+          path: Blitz.Net/apk/*-Signed.apk
+          if-no-files-found: error
+
+  android-smoke:
+    name: Android emulator smoke test (informational)
+    needs: android
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: blitz-mobile-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r "$(ls apk/*-Signed.apk | head -1)"
+            adb logcat -c
+            adb shell am start -n com.gravicode.blitznet.gallery/com.gravicode.blitznet.gallery.MainActivity --es demo touch
+            for i in $(seq 1 60); do if adb logcat -d | grep -q "BLITZ_GALLERY_OK demo=touch"; then break; fi; sleep 2; done
+            sleep 5
+            adb exec-out screencap -p > touch.png
+            adb logcat -d | grep -E "BLITZ_GALLERY|FATAL" || true
+            adb logcat -d | grep -q "BLITZ_GALLERY_OK demo=touch"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-emulator-screenshot
+          path: touch.png
+
+  ios:
+    name: iOS (build and pack)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: Blitz.Net
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install the iOS workload
+        run: dotnet workload install ios
+      - name: Build the library
+        run: dotnet build src/Blitz.Net.iOS -c Release -p:SkipNativeBuild=true
+      - name: Build the gallery for the simulator (unsigned)
+        run: dotnet build samples/Blitz.Net.Mobile.iOS -c Release -f net10.0-ios -r iossimulator-arm64 -p:SkipNativeBuild=true -p:EnableCodeSigning=false
+      - name: Pack
+        run: dotnet pack src/Blitz.Net.iOS -c Release -p:SkipNativeBuild=true -o mobile-nupkgs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blitz-mobile-nupkgs-ios
+          path: Blitz.Net/mobile-nupkgs
           if-no-files-found: error
 
   test-linux:
@@ -84,25 +212,29 @@ jobs:
         working-directory: Blitz.Net
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-
       - uses: actions/download-artifact@v4
         with:
           name: blitz-native-linux-x64
-          path: Blitz.Net/native/blitz_native/target/release
-
+          path: artifacts/native
+      - name: Stage native libraries
+        run: |
+          for crate in blitz_native blitz_gpu blitz_assets; do
+            mkdir -p native/$crate/target/release
+            cp artifacts/native/lib$crate.so native/$crate/target/release/
+          done
       - name: Test
+        # No GPU on the runner: GPU tests skip themselves.
         run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true
 
   dotnet:
     name: Test, pack and publish
-    needs: native
-    # Windows and Linux binaries are required; a failing macOS build leaves that runtime out of the
-    # Blitz.Net.Native package (the managed fallbacks still work there) instead of blocking the release.
-    if: ${{ !cancelled() && needs.native.result != 'skipped' }}
+    needs: [native, android, ios]
+    # Windows, Linux and Android are required. A failing macOS or iOS leg leaves that runtime or package out
+    # instead of blocking the release (the managed fallbacks still work on macOS).
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.native.result != 'skipped' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -120,28 +252,47 @@ jobs:
           path: artifacts
 
       - name: Stage native binaries
-        # The host binary goes where the MSBuild target expects a fresh cargo build (copied next to tests,
-        # packed for win-x64); every other RID goes to native/runtimes/<rid>/native and is packed as is.
+        # The host (win-x64) binaries go where the MSBuild targets expect a fresh cargo build (copied next to
+        # tests, packed for win-x64); every other RID goes to native/runtimes*/<rid>/native and is packed as is.
         shell: pwsh
         run: |
-          if (-not (Test-Path ../artifacts/blitz-native-win-x64)) { throw "missing the win-x64 binary" }
-          if (-not (Test-Path ../artifacts/blitz-native-linux-x64)) { throw "missing the linux-x64 binary" }
-          New-Item -ItemType Directory -Force native/blitz_native/target/release | Out-Null
-          Copy-Item ../artifacts/blitz-native-win-x64/* native/blitz_native/target/release/
-          foreach ($rid in 'linux-x64', 'osx-arm64', 'osx-x64') {
-            if (-not (Test-Path "../artifacts/blitz-native-$rid")) { Write-Warning "no binary for $rid"; continue }
-            $target = "native/runtimes/$rid/native"
-            New-Item -ItemType Directory -Force $target | Out-Null
-            Copy-Item "../artifacts/blitz-native-$rid/*" $target
+          if (-not (Test-Path ../artifacts/blitz-native-win-x64)) { throw "missing the win-x64 binaries" }
+          if (-not (Test-Path ../artifacts/blitz-native-linux-x64)) { throw "missing the linux-x64 binaries" }
+          $crates = @{ 'blitz_native' = 'runtimes'; 'blitz_gpu' = 'runtimes-gpu'; 'blitz_assets' = 'runtimes-assets' }
+          foreach ($crate in $crates.Keys) {
+            New-Item -ItemType Directory -Force "native/$crate/target/release" | Out-Null
+            Copy-Item "../artifacts/blitz-native-win-x64/$crate.dll" "native/$crate/target/release/"
+            foreach ($rid in 'linux-x64', 'osx-arm64', 'osx-x64') {
+              $src = Get-ChildItem "../artifacts/blitz-native-$rid" -Filter "lib$crate.*" -ErrorAction SilentlyContinue
+              if (-not $src) { Write-Warning "no $crate binary for $rid"; continue }
+              $target = "native/$($crates[$crate])/$rid/native"
+              New-Item -ItemType Directory -Force $target | Out-Null
+              Copy-Item $src.FullName $target
+            }
           }
-          Get-ChildItem -Recurse native/runtimes, native/blitz_native/target/release -File | Select-Object FullName, Length
+          Get-ChildItem -Recurse native -File -Include *.dll, *.so, *.dylib | Where-Object { $_.FullName -notmatch '\\target\\(?!release\\)' } | Select-Object FullName, Length
 
       - name: Test
-        # Live LLM tests skip themselves: no BLITZ_LLM_* variables are configured in CI.
+        # Live LLM tests skip without BLITZ_LLM_* variables. The runner only has WARP, which crashes some GPU
+        # passes, so the fragile GPU tests are skipped there.
+        env:
+          BLITZ_GPU_SKIP_FRAGILE: "1"
         run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true
 
       - name: Pack
         run: dotnet pack Blitz.Net.slnx -c Release -p:SkipNativeBuild=true -o nupkgs
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blitz-mobile-nupkgs-*
+          path: mobile-nupkgs
+          merge-multiple: true
+
+      - name: Add the mobile packages
+        shell: pwsh
+        run: |
+          if (Test-Path ../mobile-nupkgs) { Copy-Item ../mobile-nupkgs/* nupkgs/ } else { Write-Warning "no mobile packages" }
+          Get-ChildItem nupkgs -Filter *.nupkg | Select-Object Name
 
       - uses: actions/upload-artifact@v4
         with:
@@ -155,13 +306,14 @@ jobs:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           # --skip-duplicate keeps re-runs green; bump <Version> in Directory.Build.props to publish a new release.
-          # Core first, then modules and hosts, then tooling, so no package points at a missing dependency.
-          # Each .nupkg push also uploads the matching .snupkg symbols package.
+          # Core first, then modules, then hosts and native/platform packages, then tooling, so no package points
+          # at a missing dependency. Each .nupkg push also uploads the matching .snupkg symbols package.
           function Rank($name) {
             if ($name -match '^Blitz\.Net\.\d') { return 0 }
-            if ($name -match '^Blitz\.Net\.(Physics|Audio\.\d|Networking|AI)\.') { return 1 }
-            if ($name -match '^Blitz\.Net\.(Native|Audio\.OpenAL|Avalonia|Blazor)\.') { return 2 }
-            return 3
+            if ($name -match '^Blitz\.Net\.(Physics|Audio|Networking|AI|Importers|Mobile|ShaderGraph|VisualScripting)\.\d') { return 1 }
+            if ($name -match '^Blitz\.Net\.(Native|Gpu|Audio\.OpenAL|Audio\.Codecs|Avalonia|Blazor|Online|Steam|ModIo|Content|Modding|RL|AI\.Content|VisualScripting\.Physics)\.\d') { return 2 }
+            if ($name -match '^Blitz\.Net\.(Android|iOS|Modding\.Plugins)\.\d') { return 3 }
+            return 4
           }
           $packages = Get-ChildItem nupkgs -Filter *.nupkg | Sort-Object { Rank $_.Name }, Name
           foreach ($package in $packages) {

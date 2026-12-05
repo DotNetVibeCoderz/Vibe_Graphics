@@ -4,7 +4,7 @@
     <PackageType>Template</PackageType>
     <PackageId>Blitz.Net.Templates</PackageId>
     <Title>Blitz.Net project templates</Title>
-    <Description>dotnet new templates for Blitz.Net: blitz-desktop (Avalonia window), blitz-web (Blazor WebAssembly), blitz-ecs (data-oriented ECS game) and blitz-server (headless dedicated server). Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <Description>dotnet new templates for Blitz.Net: blitz-desktop (Avalonia window), blitz-web (Blazor WebAssembly), blitz-ecs (data-oriented ECS game), blitz-server (headless dedicated server) and blitz-mobile (Android + iOS + desktop heads with touch controls). Made by Gravicode Studios, led by Kang Fadhil.</Description>
     <PackageTags>dotnet-new;templates;blitz;gamedev;2d;game-engine</PackageTags>
     <TargetFramework>net10.0</TargetFramework>
     <IncludeContentInPack>true</IncludeContentInPack>

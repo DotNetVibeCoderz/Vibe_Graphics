@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.VisualScripting.Physics</RootNamespace>
+    <PackageId>Blitz.Net.VisualScripting.Physics</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Physics adapter for Blitz.Net visual scripting: On Body Entered / On Body Exited event nodes wired to CollisionObject2D and Area2D. Keeps the core visual scripting runtime free of a physics dependency. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);visual-scripting;physics</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.VisualScripting\Blitz.Net.VisualScripting.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Physics\Blitz.Net.Physics.csproj" />
+  </ItemGroup>
+
+</Project>

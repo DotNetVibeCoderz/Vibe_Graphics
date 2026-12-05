@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Roslyn analyzers/generators must target netstandard2.0. Shipped inside the Blitz.Net.VisualScripting package (analyzers/dotnet/cs). -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <RootNamespace>Blitz.Net.VisualScripting.Generator</RootNamespace>
+    <NoWarn>$(NoWarn);CS1591;RS2008;RS1035</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The graph model and compiler are shared with the runtime, so both lower graphs identically. -->
+  <ItemGroup>
+    <Compile Include="..\Blitz.Net.VisualScripting\Model\*.cs" Link="Shared\Model\%(Filename)%(Extension)" />
+    <Compile Include="..\Blitz.Net.VisualScripting\Compiler\*.cs" Link="Shared\Compiler\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The game itself: platform neutral, shared by the Android, iOS and desktop heads. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Blitz.Net" Version="BLITZ_VERSION" />
+    <PackageReference Include="Blitz.Net.Mobile" Version="BLITZ_VERSION" />
+  </ItemGroup>
+
+</Project>

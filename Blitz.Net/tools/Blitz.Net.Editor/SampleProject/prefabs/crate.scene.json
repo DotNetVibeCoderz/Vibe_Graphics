@@ -1,0 +1,39 @@
+{
+  "type": "Node2D",
+  "name": "Crate",
+  "props": {
+    "position": [
+      0,
+      0
+    ]
+  },
+  "children": [
+    {
+      "type": "Sprite2D",
+      "name": "Body",
+      "props": {
+        "position": [
+          0,
+          0
+        ],
+        "texture": "sprites/crate.png"
+      }
+    },
+    {
+      "type": "ColorRect",
+      "name": "Shadow",
+      "props": {
+        "position": [
+          -8,
+          8
+        ],
+        "z": -1,
+        "size": [
+          16,
+          2
+        ],
+        "color": "#00000060"
+      }
+    }
+  ]
+}

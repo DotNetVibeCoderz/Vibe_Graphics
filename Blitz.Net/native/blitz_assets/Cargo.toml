@@ -1,0 +1,26 @@
+[package]
+name = "blitz_assets"
+version = "0.1.0"
+edition = "2021"
+description = "Blitz.Net asset pipeline natives: BC1/BC3/BC7 texture compression, parallel PNG decode/resize/premultiply, audio decode (OGG/MP3/WAV) + resample + WAV encode. C ABI. Made by Gravicode Studios, led by Kang Fadhil."
+license = "MIT"
+publish = false
+
+[lib]
+name = "blitz_assets"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png", "rayon"] }
+rayon = "1.12"
+intel_tex_2 = "0.5"
+bcdec_rs = "0.2"
+symphonia = { version = "0.6.1", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+debug = false
+strip = true

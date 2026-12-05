@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Diagnostics;
+using Blitz.Net.Diagnostics;
 using Blitz.Net.Ecs;
 using Blitz.Net.Graphics;
 using Blitz.Net.Graphics.Lighting;
@@ -95,18 +98,78 @@ public sealed class SceneTree
     public void FixedUpdate(in GameTime time)
     {
         EnsureReady();
-        _root.PropagateFixedUpdate(time, Paused);
-        if (!Paused) FixedSystems.Update(World, time);
+        using (Profiler.Scope("Scene.FixedNodes")) _root.PropagateFixedUpdate(time, Paused);
+        if (!Paused)
+        {
+            using (Profiler.Scope("Scene.FixedSystems")) FixedSystems.Update(World, time);
+            RecordSystems(FixedSystems);
+        }
         FlushFree();
     }
 
     public void Update(in GameTime time)
     {
         EnsureReady();
-        _root.PropagateUpdate(time, Paused);
-        if (!Paused) Systems.Update(World, time);
+        using (Profiler.Scope("Scene.Nodes"))
+        {
+            if (Profiler.IsNodeTimingActive) ProfiledUpdate(_root, time, Paused);
+            else _root.PropagateUpdate(time, Paused);
+        }
+        if (!Paused)
+        {
+            using (Profiler.Scope("Scene.Systems")) Systems.Update(World, time);
+            RecordSystems(Systems);
+        }
         Lighting?.Update(time.Delta);
         FlushFree();
+    }
+
+    // ------------------------------------------------------------- profiling hooks
+
+    private static void RecordSystems(SystemScheduler scheduler)
+    {
+        if (!Profiler.IsRecording) return;
+        var systems = scheduler.Systems;
+        for (int i = 0; i < systems.Count; i++)
+            if (systems[i].Enabled) Profiler.RecordSystem(systems[i].Name, systems[i].LastMilliseconds);
+    }
+
+    /// <summary>
+    /// Same semantics as <see cref="Node.PropagateUpdate"/>, but times each node's own <c>OnUpdate</c>. Children are
+    /// switched off around the node's own call so the measured time excludes them, then visited one by one. Only
+    /// used while <see cref="Profiler.NodeTiming"/> is recording.
+    /// </summary>
+    private static void ProfiledUpdate(Node node, in GameTime time, bool paused)
+    {
+        if (!node.ProcessEnabled || node.IsQueuedForDeletion) return;
+        var children = node.Children;
+        int count = children.Count;
+        Node[] snapshot = count > 0 ? ArrayPool<Node>.Shared.Rent(count) : [];
+        bool[] enabled = count > 0 ? ArrayPool<bool>.Shared.Rent(count) : [];
+        for (int i = 0; i < count; i++)
+        {
+            snapshot[i] = children[i];
+            enabled[i] = children[i].ProcessEnabled;
+            children[i].ProcessEnabled = false;
+        }
+        long start = Stopwatch.GetTimestamp();
+        node.PropagateUpdate(time, paused);
+        Profiler.RecordNode(node.GetType(), Stopwatch.GetTimestamp() - start);
+        for (int i = 0; i < count; i++) snapshot[i].ProcessEnabled = enabled[i];
+
+        bool childPaused = paused && !node.ProcessWhenPaused;
+        for (int i = 0; i < count; i++)
+        {
+            var c = snapshot[i];
+            // Children removed during OnUpdate are skipped; children added during it already ran inside PropagateUpdate.
+            if (c.Parent == node) ProfiledUpdate(c, time, childPaused);
+        }
+        if (count > 0)
+        {
+            Array.Clear(snapshot, 0, count);
+            ArrayPool<Node>.Shared.Return(snapshot);
+            ArrayPool<bool>.Shared.Return(enabled);
+        }
     }
 
     private void FlushFree()
@@ -130,13 +193,17 @@ public sealed class SceneTree
         _drawList.Sort(static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Order.CompareTo(b.Order));
         NodesDrawnLastFrame = _drawList.Count;
 
-        batch.Begin(target, view);
-        DrawWorld?.Invoke(batch);
-        foreach (var (_, _, node) in _drawList) node.Draw(batch);
-        batch.End();
+        using (Profiler.Scope("Scene.World"))
+        {
+            batch.Begin(target, view);
+            DrawWorld?.Invoke(batch);
+            foreach (var (_, _, node) in _drawList) node.Draw(batch);
+            batch.End();
+        }
 
-        Lighting?.Apply(target, game.Camera);
-        PostProcess?.Apply(target);
+        if (Lighting != null) using (Profiler.Scope("Scene.Lighting")) Lighting.Apply(target, game.Camera);
+        if (PostProcess != null) using (Profiler.Scope("Scene.PostProcess")) PostProcess.Apply(target);
+        using var canvasScope = Profiler.Scope("Scene.Canvas");
 
         _layers.Sort(static (a, b) => a.Layer.CompareTo(b.Layer));
         foreach (var layer in _layers)

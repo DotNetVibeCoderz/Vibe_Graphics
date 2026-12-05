@@ -153,15 +153,162 @@ public class CameraFollow2D : Node2D
     public override void Load(NodeReader r) { base.Load(r); Zoom = r.ReadFloat("zoom", Zoom); Smoothing = r.ReadFloat("smoothing", Smoothing); }
 }
 
-/// <summary>Places a light into the tree's <see cref="SceneTree.Lighting"/> and keeps it at the node's position.</summary>
+/// <summary>
+/// Places a light into the tree's <see cref="SceneTree.Lighting"/> and keeps it at the node's position.
+/// Saves with the scene: <c>"light"</c> is <c>"point"</c> (default), <c>"spot"</c> or <c>"directional"</c>, followed by
+/// that light's settings.
+/// </summary>
 public class LightNode2D : Node2D
 {
-    public LightNode2D(Graphics.Lighting.Light2D light, string? name = null) : base(name) => Light = light;
-    public Graphics.Lighting.Light2D Light { get; }
+    /// <summary>A point light that creates the tree's lighting system when needed (what scene files get).</summary>
+    public LightNode2D() : this(new Graphics.Lighting.PointLight2D()) => CreateLightingIfMissing = true;
 
-    protected override void OnEnterTree() { base.OnEnterTree(); Tree?.Lighting?.Lights.Add(Light); }
+    public LightNode2D(Graphics.Lighting.Light2D light, string? name = null) : base(name) => Light = light;
+
+    /// <summary>The light. Loading a scene with a different <c>"light"</c> kind replaces it.</summary>
+    public Graphics.Lighting.Light2D Light { get; private set; }
+
+    /// <summary>
+    /// When true, entering a tree without <see cref="SceneTree.Lighting"/> creates one, so a lit scene loaded from a
+    /// file works without setup code. Code-built nodes default to false (the game owns its lighting system).
+    /// </summary>
+    public bool CreateLightingIfMissing { get; set; }
+
+    protected override void OnEnterTree()
+    {
+        base.OnEnterTree();
+        if (CreateLightingIfMissing && Tree != null) Tree.Lighting ??= new Graphics.Lighting.LightingSystem();
+        Light.Position = GlobalPosition;
+        Tree?.Lighting?.Lights.Add(Light);
+    }
+
     protected override void OnExitTree() { Tree?.Lighting?.Lights.Remove(Light); }
     protected override void OnUpdate(in GameTime time) => Light.Position = GlobalPosition;
+
+    /// <summary>Keeps the light at the node while a scene is drawn without being updated (editors, previews).</summary>
+    public override void Draw(SpriteBatch batch) => Light.Position = GlobalPosition;
+
+    /// <summary>"point", "spot" or "directional".</summary>
+    public static string KindOf(Graphics.Lighting.Light2D light) => light switch
+    {
+        Graphics.Lighting.SpotLight2D => "spot",
+        Graphics.Lighting.DirectionalLight2D => "directional",
+        _ => "point",
+    };
+
+    public override void Save(NodeWriter w)
+    {
+        base.Save(w);
+        var l = Light;
+        string kind = KindOf(l);
+        if (kind != "point") w.Write("light", kind);
+        w.Write("color", l.Color);
+        w.Write("intensity", l.Intensity);
+        if (!l.CastShadows) w.Write("shadows", false);
+        if (!l.Enabled) w.Write("enabled", false);
+        switch (l)
+        {
+            case Graphics.Lighting.PointLight2D p:
+                w.Write("radius", p.Radius);
+                if (p.Falloff != 2f) w.Write("falloff", p.Falloff);
+                if (p.Flicker != 0) w.Write("flicker", p.Flicker);
+                break;
+            case Graphics.Lighting.SpotLight2D s:
+                w.Write("radius", s.Radius);
+                w.Write("direction", s.Direction);
+                w.Write("cone", s.ConeAngle);
+                if (s.EdgeSoftness != 0.35f) w.Write("softness", s.EdgeSoftness);
+                if (s.Falloff != 1.5f) w.Write("falloff", s.Falloff);
+                break;
+            case Graphics.Lighting.DirectionalLight2D d:
+                w.Write("direction", d.Direction);
+                break;
+        }
+    }
+
+    public override void Load(NodeReader r)
+    {
+        base.Load(r);
+        string kind = r.ReadString("light", "point") ?? "point";
+        if (kind != KindOf(Light))
+        {
+            Graphics.Lighting.Light2D fresh = kind switch
+            {
+                "spot" => new Graphics.Lighting.SpotLight2D(),
+                "directional" => new Graphics.Lighting.DirectionalLight2D(),
+                _ => new Graphics.Lighting.PointLight2D(),
+            };
+            Tree?.Lighting?.Lights.Remove(Light);
+            Light = fresh;
+            Light.Position = GlobalPosition;
+            Tree?.Lighting?.Lights.Add(Light);
+        }
+        var l = Light;
+        l.Color = r.ReadColor("color", l.Color);
+        l.Intensity = r.ReadFloat("intensity", l.Intensity);
+        l.CastShadows = r.ReadBool("shadows", l.CastShadows);
+        l.Enabled = r.ReadBool("enabled", l.Enabled);
+        switch (l)
+        {
+            case Graphics.Lighting.PointLight2D p:
+                p.Radius = r.ReadFloat("radius", p.Radius);
+                p.Falloff = r.ReadFloat("falloff", p.Falloff);
+                p.Flicker = r.ReadFloat("flicker", p.Flicker);
+                break;
+            case Graphics.Lighting.SpotLight2D s:
+                s.Radius = r.ReadFloat("radius", s.Radius);
+                s.Direction = r.ReadFloat("direction", s.Direction);
+                s.ConeAngle = r.ReadFloat("cone", s.ConeAngle);
+                s.EdgeSoftness = r.ReadFloat("softness", s.EdgeSoftness);
+                s.Falloff = r.ReadFloat("falloff", s.Falloff);
+                break;
+            case Graphics.Lighting.DirectionalLight2D d:
+                d.Direction = r.ReadFloat("direction", d.Direction);
+                break;
+        }
+    }
+}
+
+/// <summary>
+/// Scene-wide lighting settings (ambient colour and intensity). Creates the tree's <see cref="SceneTree.Lighting"/>
+/// if needed, so a lit scene file works without setup code. Put one near the top of a lit scene.
+/// </summary>
+public class LightingEnvironment2D : Node
+{
+    public LightingEnvironment2D(string? name = null) : base(name) { }
+
+    public Color Ambient { get; set; } = new(40, 40, 60);
+    public float AmbientIntensity { get; set; } = 1f;
+    public bool Enabled { get; set; } = true;
+
+    protected override void OnEnterTree() => Apply();
+
+    /// <summary>Pushes the settings to the tree's lighting system (called on enter and after loading).</summary>
+    public void Apply()
+    {
+        if (Tree == null) return;
+        var l = Tree.Lighting ??= new Graphics.Lighting.LightingSystem();
+        l.Ambient = Ambient;
+        l.AmbientIntensity = AmbientIntensity;
+        l.Enabled = Enabled;
+    }
+
+    public override void Save(NodeWriter w)
+    {
+        base.Save(w);
+        w.Write("ambient", Ambient);
+        if (AmbientIntensity != 1f) w.Write("ambientIntensity", AmbientIntensity);
+        if (!Enabled) w.Write("enabled", false);
+    }
+
+    public override void Load(NodeReader r)
+    {
+        base.Load(r);
+        Ambient = r.ReadColor("ambient", Ambient);
+        AmbientIntensity = r.ReadFloat("ambientIntensity", AmbientIntensity);
+        Enabled = r.ReadBool("enabled", Enabled);
+        Apply();
+    }
 }
 
 /// <summary>Calls <see cref="Timeout"/> after <see cref="WaitTime"/> seconds, once or repeatedly.</summary>

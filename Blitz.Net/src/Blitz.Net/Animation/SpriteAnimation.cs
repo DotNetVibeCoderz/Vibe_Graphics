@@ -52,6 +52,29 @@ public sealed class SpriteAnimator
 
     public SpriteAnimator Add(SpriteAnimation animation) { _library[animation.Name] = animation; return this; }
 
+    /// <summary>Removes an animation; stops playback if it was current.</summary>
+    public bool Remove(string name)
+    {
+        if (!_library.Remove(name, out var a)) return false;
+        if (Current == a) { Current = null; Playing = false; FrameIndex = 0; }
+        return true;
+    }
+
+    /// <summary>Removes every animation and stops.</summary>
+    public void Clear()
+    {
+        _library.Clear();
+        Current = null; Playing = false; FrameIndex = 0; _frameTime = 0;
+    }
+
+    /// <summary>Shows frame <paramref name="index"/> of the current animation (editors and scrubbing); does not raise events.</summary>
+    public void SetFrame(int index)
+    {
+        if (Current == null) return;
+        FrameIndex = Math.Clamp(index, 0, Current.Frames.Length - 1);
+        _frameTime = 0;
+    }
+
     public TextureRegion CurrentFrame => Current!.Frames[FrameIndex];
 
     /// <summary>Normalised progress through the current animation (0..1).</summary>
@@ -154,4 +177,136 @@ public class AnimatedSprite2D : Node2D
 
     public override Rect? GetBounds() =>
         Animator.Current == null ? null : Rect.FromCenter(GlobalPosition, Animator.CurrentFrame.Size * 2f * MathF.Max(MathF.Abs(Scale.X), MathF.Abs(Scale.Y)));
+
+    // ------------------------------------------------------------------ serialization
+
+    /// <summary>Asset path of the sprite sheet that saved frames are cut from.</summary>
+    public string? TexturePath { get; set; }
+    /// <summary>Grid cell size editors use to pick frames from the sheet (saved; not used at runtime).</summary>
+    public Vector2 FrameSize { get; set; } = new(16, 16);
+    /// <summary>Animation played when the node is ready (when there is no state machine), and shown by editors.</summary>
+    public string? Autoplay { get; set; }
+
+    protected override void OnReady()
+    {
+        if (StateMachine == null && Autoplay != null && Animator.Library.ContainsKey(Autoplay)) Animator.Play(Autoplay, restart: true);
+    }
+
+    /// <summary>
+    /// Saves the sheet path, the animations (<c>"animations"</c>: name, loop, frame rectangles in the sheet, per-frame
+    /// durations or a single <c>fps</c>, and frame events) and the state machine (<c>"stateMachine"</c>). Frames must come
+    /// from <see cref="TexturePath"/>'s texture.
+    /// </summary>
+    public override void Save(NodeWriter w)
+    {
+        base.Save(w);
+        if (TexturePath != null) w.Write("texture", TexturePath);
+        if (FrameSize != new Vector2(16, 16)) w.Write("frameSize", FrameSize);
+        if (Autoplay != null) w.Write("autoplay", Autoplay);
+        if (!Centered) w.Write("centered", false);
+        if (Offset != Vector2.Zero) w.Write("offset", Offset);
+        if (FlipH) w.Write("flipH", true);
+        if (FlipV) w.Write("flipV", true);
+        w.WriteJson("animations", WriteAnimations);
+        if (StateMachine != null) w.WriteJson("stateMachine", StateMachine.Write);
+    }
+
+    public override void Load(NodeReader r)
+    {
+        base.Load(r);
+        TexturePath = r.ReadString("texture", TexturePath);
+        if (TexturePath == "") TexturePath = null;
+        FrameSize = r.ReadVector2("frameSize", FrameSize);
+        string? autoplay = r.ReadString("autoplay", Autoplay);
+        Autoplay = string.IsNullOrEmpty(autoplay) ? null : autoplay;
+        Centered = r.ReadBool("centered", Centered);
+        Offset = r.ReadVector2("offset", Offset);
+        FlipH = r.ReadBool("flipH", FlipH);
+        FlipV = r.ReadBool("flipV", FlipV);
+        if (r.TryReadJson("animations", out var anims))
+        {
+            Texture2D? sheet = TexturePath != null && r.Assets != null && r.Assets.Exists(TexturePath) ? r.Assets.Load<Texture2D>(TexturePath) : null;
+            ReadAnimations(anims, sheet);
+        }
+        if (r.TryReadJson("stateMachine", out var sm)) StateMachine = sm.ValueKind == System.Text.Json.JsonValueKind.Object ? AnimationStateMachine.Read(sm) : null;
+    }
+
+    private void WriteAnimations(System.Text.Json.Utf8JsonWriter w)
+    {
+        w.WriteStartArray();
+        foreach (var a in Animator.Library.Values)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", a.Name);
+            w.WriteString("loop", a.Loop.ToString());
+            w.WriteStartArray("frames");
+            foreach (var f in a.Frames)
+            {
+                w.WriteStartArray();
+                w.WriteNumberValue(f.Source.X); w.WriteNumberValue(f.Source.Y); w.WriteNumberValue(f.Source.Width); w.WriteNumberValue(f.Source.Height);
+                w.WriteEndArray();
+            }
+            w.WriteEndArray();
+            bool uniform = a.Durations.All(d => d == a.Durations[0]);
+            if (uniform) w.WriteNumber("fps", MathF.Round(1f / a.Durations[0], 4));
+            else
+            {
+                w.WriteStartArray("durations");
+                foreach (var d in a.Durations) w.WriteNumberValue(d);
+                w.WriteEndArray();
+            }
+            if (a.Events.Count > 0)
+            {
+                w.WriteStartObject("events");
+                foreach (var (frame, evt) in a.Events.OrderBy(kv => kv.Key)) w.WriteString(frame.ToString(System.Globalization.CultureInfo.InvariantCulture), evt);
+                w.WriteEndObject();
+            }
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private void ReadAnimations(System.Text.Json.JsonElement e, Texture2D? sheet)
+    {
+        string? current = Animator.Current?.Name;
+        int frame = Animator.FrameIndex;
+        Animator.Clear();
+        if (e.ValueKind != System.Text.Json.JsonValueKind.Array) return;
+        Texture2D? placeholder = null;
+        foreach (var a in e.EnumerateArray())
+        {
+            if (!a.TryGetProperty("frames", out var frames) || frames.GetArrayLength() == 0) continue;
+            var rects = frames.EnumerateArray().Select(f => new RectI(f[0].GetInt32(), f[1].GetInt32(), f[2].GetInt32(), f[3].GetInt32())).ToArray();
+            var tex = sheet;
+            if (tex == null)
+            {
+                // No texture available (missing asset or no asset manager): keep the rectangles on a blank sheet so they round-trip.
+                int w = rects.Max(r => r.Right), h = rects.Max(r => r.Bottom);
+                if (placeholder == null || placeholder.Width < w || placeholder.Height < h)
+                    placeholder = new Texture2D(Math.Max(1, Math.Max(w, placeholder?.Width ?? 0)), Math.Max(1, Math.Max(h, placeholder?.Height ?? 0)));
+                tex = placeholder;
+            }
+            var regions = rects.Select(r => new TextureRegion(tex, r)).ToArray();
+            float fps = a.TryGetProperty("fps", out var f2) ? f2.GetSingle() : 10f;
+            var loop = a.TryGetProperty("loop", out var l) && Enum.TryParse<LoopMode>(l.GetString(), out var lm) ? lm : LoopMode.Loop;
+            var anim = new SpriteAnimation(a.TryGetProperty("name", out var n) ? n.GetString() ?? "anim" : "anim", regions, fps > 0 ? fps : 10f, loop);
+            if (a.TryGetProperty("durations", out var durs))
+            {
+                int i = 0;
+                foreach (var d in durs.EnumerateArray()) { if (i < anim.Durations.Length) anim.Durations[i] = d.GetSingle(); i++; }
+            }
+            if (a.TryGetProperty("events", out var evts))
+                foreach (var ev in evts.EnumerateObject())
+                    if (int.TryParse(ev.Name, out int fi)) anim.Events[fi] = ev.Value.GetString() ?? "";
+            Animator.Add(anim);
+        }
+        // Keep something on screen: the previous animation (and frame), else autoplay, else the first one.
+        string? show = current != null && Animator.Library.ContainsKey(current) ? current
+            : Autoplay != null && Animator.Library.ContainsKey(Autoplay) ? Autoplay : Animator.Library.Keys.FirstOrDefault();
+        if (show != null)
+        {
+            Animator.Play(show, restart: true);
+            if (show == current) Animator.SetFrame(frame);
+        }
+    }
 }

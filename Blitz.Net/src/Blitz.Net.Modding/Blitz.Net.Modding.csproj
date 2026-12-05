@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Modding</RootNamespace>
+    <PackageId>Blitz.Net.Modding</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>$(PackageTags);modding;mods;ugc;workshop;modio;sandbox;visual-scripting</PackageTags>
+    <Description>Blitz.Net modding: the mod.json manifest with semver dependency ranges, validation and topological load order; .blitzmod packages with optional ECDSA signatures; a virtual file system that layers mod content over the game with per-file override, locking and RFC 7386 JSON merge patches; sandboxed scripted mods (visual-script graphs limited to the nodes their permissions grant, with instruction, spawn and memory budgets); and a ModManager that discovers mods from folders, Steam Workshop and mod.io, persists load order, reports conflicts, hot-reloads content and publishes. Native AOT safe; assembly plugins live in Blitz.Net.Modding.Plugins. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.VisualScripting\Blitz.Net.VisualScripting.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Steam\Blitz.Net.Steam.csproj" />
+    <ProjectReference Include="..\Blitz.Net.ModIo\Blitz.Net.ModIo.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Modding.Tests" />
+    <InternalsVisibleTo Include="Blitz.Net.Modding.Plugins" />
+  </ItemGroup>
+
+</Project>

@@ -200,6 +200,14 @@ public class BlitzView : Control
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
+        if (e.Pointer.Type == PointerType.Touch)
+        {
+            // Touch moves arrive only while the finger is down; the first finger also drives the mouse (InputState.TouchEmulatesMouse).
+            Game?.Input.TouchMove(e.Pointer.Id, ToFramebuffer(e.GetPosition(this)));
+            e.Handled = true;
+            base.OnPointerMoved(e);
+            return;
+        }
         Game?.Input.SetMousePosition(ToFramebuffer(e.GetPosition(this)));
         base.OnPointerMoved(e);
     }
@@ -208,7 +216,14 @@ public class BlitzView : Control
     {
         Focus();
         var game = Game;
-        if (game != null)
+        if (game != null && e.Pointer.Type == PointerType.Touch)
+        {
+            // Multi-touch: every finger keeps its Avalonia pointer id for its whole life (mobile and Windows touch screens).
+            e.Pointer.Capture(this);
+            game.Input.TouchDown(e.Pointer.Id, ToFramebuffer(e.GetPosition(this)));
+            e.Handled = true;
+        }
+        else if (game != null)
         {
             var pt = e.GetCurrentPoint(this);
             game.Input.SetMousePosition(ToFramebuffer(pt.Position));
@@ -222,7 +237,12 @@ public class BlitzView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         var game = Game;
-        if (game != null)
+        if (game != null && e.Pointer.Type == PointerType.Touch)
+        {
+            game.Input.TouchUp(e.Pointer.Id, ToFramebuffer(e.GetPosition(this)));
+            e.Handled = true;
+        }
+        else if (game != null)
         {
             var b = e.InitialPressMouseButton;
             if (b == global::Avalonia.Input.MouseButton.Left) game.Input.SetMouseButton(Blitz.Net.Input.MouseButton.Left, false);
@@ -230,6 +250,13 @@ public class BlitzView : Control
             if (b == global::Avalonia.Input.MouseButton.Middle) game.Input.SetMouseButton(Blitz.Net.Input.MouseButton.Middle, false);
         }
         base.OnPointerReleased(e);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        // Fires after a normal release too; TouchCancel ignores ids that already ended.
+        if (e.Pointer.Type == PointerType.Touch) Game?.Input.TouchCancel(e.Pointer.Id);
+        base.OnPointerCaptureLost(e);
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

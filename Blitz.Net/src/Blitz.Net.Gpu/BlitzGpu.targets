@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    Builds the Rust crate (native/blitz_gpu) with cargo and ships the resulting library, mirroring
+    src/Blitz.Net.Native/BlitzNative.targets:
+      * copied next to the assembly (and, through project references, into tests and samples);
+      * packed into the nupkg under runtimes/<rid>/native.
+    Skip the cargo step with -p:SkipNativeBuild=true (CI legs without Rust, or when a prebuilt binary is used).
+    Prebuilt binaries for other RIDs placed in native/runtimes-gpu/<rid>/native/ are packed as well.
+  -->
+  <PropertyGroup>
+    <BlitzGpuCrateDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'blitz_gpu'))</BlitzGpuCrateDir>
+    <BlitzGpuRuntimesDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'runtimes-gpu'))</BlitzGpuRuntimesDir>
+    <BlitzGpuHostRid Condition="'$(BlitzGpuHostRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</BlitzGpuHostRid>
+    <BlitzGpuHostRid Condition="'$(BlitzGpuHostRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</BlitzGpuHostRid>
+    <BlitzGpuFileName Condition="$([MSBuild]::IsOSPlatform('Windows'))">blitz_gpu.dll</BlitzGpuFileName>
+    <BlitzGpuFileName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libblitz_gpu.dylib</BlitzGpuFileName>
+    <BlitzGpuFileName Condition="'$(BlitzGpuFileName)' == ''">libblitz_gpu.so</BlitzGpuFileName>
+    <BlitzGpuBuiltPath>$(BlitzGpuCrateDir)target$([System.IO.Path]::DirectorySeparatorChar)release$([System.IO.Path]::DirectorySeparatorChar)$(BlitzGpuFileName)</BlitzGpuBuiltPath>
+  </PropertyGroup>
+
+  <Target Name="BlitzBuildGpuRust" BeforeTargets="AssignTargetPaths" Condition="'$(SkipNativeBuild)' != 'true'">
+    <Exec Command="cargo --version" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_BlitzGpuCargoExitCode" />
+    </Exec>
+    <Message Condition="'$(_BlitzGpuCargoExitCode)' != '0'" Importance="high"
+             Text="Blitz.Net.Gpu: cargo was not found, skipping the Rust build. The GPU backend will be unavailable unless a prebuilt $(BlitzGpuFileName) is supplied (GpuRuntime.IsAvailable reports this at run time; GpuRenderBackend.CreateOrNull returns null)." />
+    <Exec Condition="'$(_BlitzGpuCargoExitCode)' == '0'" Command="cargo build --release" WorkingDirectory="$(BlitzGpuCrateDir)" />
+  </Target>
+
+  <Target Name="BlitzIncludeGpuBinary" BeforeTargets="AssignTargetPaths" AfterTargets="BlitzBuildGpuRust">
+    <ItemGroup>
+      <None Include="$(BlitzGpuBuiltPath)" Condition="Exists('$(BlitzGpuBuiltPath)')"
+            Link="$(BlitzGpuFileName)" CopyToOutputDirectory="PreserveNewest" Visible="false"
+            Pack="true" PackagePath="runtimes/$(BlitzGpuHostRid)/native/" />
+      <None Include="$(BlitzGpuRuntimesDir)**/native/*" Exclude="$(BlitzGpuRuntimesDir)$(BlitzGpuHostRid)/**"
+            CopyToOutputDirectory="Never" Visible="false" Pack="true" PackagePath="runtimes/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

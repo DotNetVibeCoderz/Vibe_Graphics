@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    Builds the Rust crate (native/blitz_assets) with cargo and ships the library, mirroring BlitzGpu.targets:
+      * copied next to the assembly (and, through project references, into tests and tools);
+      * packed into the nupkg under runtimes/<rid>/native (and tasks/net10.0 for the MSBuild task).
+    Skip the cargo step with -p:SkipNativeBuild=true. Prebuilt binaries for other RIDs placed in
+    native/runtimes-assets/<rid>/native/ are packed as well. Without the library the managed fallbacks run
+    and BC compression reports itself unavailable.
+  -->
+  <PropertyGroup>
+    <BlitzAssetsCrateDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'blitz_assets'))</BlitzAssetsCrateDir>
+    <BlitzAssetsRuntimesDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'runtimes-assets'))</BlitzAssetsRuntimesDir>
+    <BlitzAssetsHostRid Condition="'$(BlitzAssetsHostRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</BlitzAssetsHostRid>
+    <BlitzAssetsHostRid Condition="'$(BlitzAssetsHostRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</BlitzAssetsHostRid>
+    <BlitzAssetsFileName Condition="$([MSBuild]::IsOSPlatform('Windows'))">blitz_assets.dll</BlitzAssetsFileName>
+    <BlitzAssetsFileName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libblitz_assets.dylib</BlitzAssetsFileName>
+    <BlitzAssetsFileName Condition="'$(BlitzAssetsFileName)' == ''">libblitz_assets.so</BlitzAssetsFileName>
+    <BlitzAssetsBuiltPath>$(BlitzAssetsCrateDir)target$([System.IO.Path]::DirectorySeparatorChar)release$([System.IO.Path]::DirectorySeparatorChar)$(BlitzAssetsFileName)</BlitzAssetsBuiltPath>
+  </PropertyGroup>
+
+  <Target Name="BlitzBuildAssetsRust" BeforeTargets="AssignTargetPaths" Condition="'$(SkipNativeBuild)' != 'true'">
+    <Exec Command="cargo --version" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_BlitzAssetsCargoExitCode" />
+    </Exec>
+    <Message Condition="'$(_BlitzAssetsCargoExitCode)' != '0'" Importance="high"
+             Text="Blitz.Net.Content: cargo was not found, skipping the Rust build. The managed fallbacks will be used and BC texture compression will be unavailable unless a prebuilt $(BlitzAssetsFileName) is supplied." />
+    <Exec Condition="'$(_BlitzAssetsCargoExitCode)' == '0'" Command="cargo build --release" WorkingDirectory="$(BlitzAssetsCrateDir)" />
+  </Target>
+
+  <Target Name="BlitzIncludeAssetsBinary" BeforeTargets="AssignTargetPaths" AfterTargets="BlitzBuildAssetsRust">
+    <ItemGroup>
+      <None Include="$(BlitzAssetsBuiltPath)" Condition="Exists('$(BlitzAssetsBuiltPath)')"
+            Link="$(BlitzAssetsFileName)" CopyToOutputDirectory="PreserveNewest" Visible="false"
+            Pack="true" PackagePath="runtimes/$(BlitzAssetsHostRid)/native/" />
+      <None Include="$(BlitzAssetsRuntimesDir)**/native/*" Exclude="$(BlitzAssetsRuntimesDir)$(BlitzAssetsHostRid)/**"
+            CopyToOutputDirectory="Never" Visible="false" Pack="true" PackagePath="runtimes/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

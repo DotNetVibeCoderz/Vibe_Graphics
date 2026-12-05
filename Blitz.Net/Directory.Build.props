@@ -17,7 +17,7 @@
     <Company>Gravicode Studios</Company>
     <Authors>Gravicode Studios, Kang Fadhil</Authors>
     <Copyright>Copyright (c) 2026 Gravicode Studios</Copyright>
-    <Version>0.1.0</Version>
+    <Version>1.0.0</Version>
     <Description>Blitz.Net - Modern 2D Game Engine for .NET, Supercharged by Rust. Made by Gravicode Studios, led by Kang Fadhil.</Description>
     <PackageTags>gamedev;game-engine;2d;ecs;rust;avalonia;blazor;native-aot</PackageTags>
     <PackageProjectUrl>https://github.com/DotNetVibeCoderz/Vibe_Graphics/tree/main/Blitz.Net</PackageProjectUrl>

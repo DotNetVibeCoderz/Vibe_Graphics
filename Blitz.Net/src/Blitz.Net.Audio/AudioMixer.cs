@@ -35,6 +35,7 @@ public sealed class AudioMixer
     private int _activeVoices;
     private long _musicId;
     private readonly float _meterDecayPerBlock;
+    private readonly float[] _sourceScratch = new float[MaxBlockFrames * 2];
 
     /// <summary>Creates a mixer.</summary>
     /// <param name="sampleRate">Output rate in Hz (48000 matches most hardware and WebAudio).</param>
@@ -162,6 +163,44 @@ public sealed class AudioMixer
         return h;
     }
 
+    /// <summary>
+    /// Plays a streaming <see cref="IAudioVoiceSource"/> (e.g. a <c>StreamingClip</c> from Blitz.Net.Audio.Codecs).
+    /// Volume, pan, fades, buses, priority and stop work as for clips; pitch and loop are ignored.
+    /// </summary>
+    public VoiceHandle PlaySource(IAudioVoiceSource source, in PlayOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.Channels is not (1 or 2)) throw new ArgumentException("Sources must be mono or stereo.", nameof(source));
+        long id;
+        lock (_cmdLock)
+        {
+            id = ++_nextId;
+            ref var c = ref Reserve();
+            c = default;
+            c.Type = VoiceCommandType.Play;
+            c.Id = id;
+            c.Source = source;
+            c.Bus = options.Bus ?? Sfx;
+            c.Volume = options.Volume;
+            c.Pan = options.Pan;
+            c.Pitch = 1f;
+            c.A = options.FadeIn;
+            c.Priority = options.Priority;
+        }
+        return new VoiceHandle(this, id);
+    }
+
+    /// <summary>Starts a streaming source as music on the Music bus, cross-fading like <see cref="PlayMusic(AudioClip, float, float, bool)"/>.</summary>
+    public VoiceHandle PlayMusic(IAudioVoiceSource source, float crossfadeSeconds = 1f, float volume = 1f)
+    {
+        long previous = Interlocked.Read(ref _musicId);
+        if (previous != 0) Enqueue(VoiceCommandType.Stop, previous, crossfadeSeconds);
+        var o = new PlayOptions(volume) { Bus = Music, FadeIn = crossfadeSeconds, Priority = 1000 };
+        var h = PlaySource(source, o);
+        Interlocked.Exchange(ref _musicId, h.Id);
+        return h;
+    }
+
     /// <summary>Fades out the current music track.</summary>
     public void StopMusic(float fadeOutSeconds = 1f)
     {
@@ -256,7 +295,7 @@ public sealed class AudioMixer
         for (int i = 0; i < count; i++)
         {
             Apply(ref cmds[i]);
-            cmds[i].Clip = null; cmds[i].Bus = null; // do not keep clips alive
+            cmds[i].Clip = null; cmds[i].Bus = null; cmds[i].Source = null; // do not keep clips alive
         }
 
         int totalFrames = interleavedStereo.Length / 2;
@@ -339,19 +378,32 @@ public sealed class AudioMixer
             }
             if (slot!.Priority > c.Priority) return; // everything playing is more important: drop the new sound
         }
-        var clip = c.Clip!;
-        slot.Clip = clip;
-        slot.Data = clip.RawSamples;
-        slot.Channels = clip.Channels;
-        slot.Frames = clip.FrameCount;
+        if (c.Source is { } source)
+        {
+            slot.Clip = null;
+            slot.Source = source;
+            slot.Data = [];
+            slot.Channels = source.Channels;
+            slot.Frames = int.MaxValue;
+            slot.BaseStep = 1;
+        }
+        else
+        {
+            var clip = c.Clip!;
+            slot.Source = null;
+            slot.Clip = clip;
+            slot.Data = clip.RawSamples;
+            slot.Channels = clip.Channels;
+            slot.Frames = clip.FrameCount;
+            slot.BaseStep = (double)clip.SampleRate / SampleRate;
+        }
         slot.Bus = c.Bus!;
-        slot.BaseStep = (double)clip.SampleRate / SampleRate;
         slot.Pitch = Math.Clamp(c.Pitch, 0.01f, 16f);
         slot.Volume = MathF.Max(0, c.Volume);
         slot.Pan = Math.Clamp(c.Pan, -1f, 1f);
         slot.Loop = c.Loop;
         slot.Paused = false;
-        slot.Pos = Math.Clamp(c.B * clip.SampleRate, 0, Math.Max(0, slot.Frames - 1));
+        slot.Pos = slot.Source != null ? 0 : Math.Clamp(c.B * c.Clip!.SampleRate, 0, Math.Max(0, slot.Frames - 1));
         if (c.A > 0) { slot.Fade = 0; slot.FadeTarget = 1; slot.FadeStep = 1f / (c.A * SampleRate); }
         else { slot.Fade = 1; slot.FadeTarget = 1; slot.FadeStep = 0; }
         slot.StopWhenFaded = false;
@@ -436,6 +488,7 @@ public sealed class AudioMixer
         else { gl = pan > 0 ? 1f - pan : 1f; gr = pan < 0 ? 1f + pan : 1f; } // stereo clips: balance control
         float tl = gl * vol, tr = gr * vol;
         if (v.FirstBlock) { v.PrevL = tl; v.PrevR = tr; v.FirstBlock = false; }
+        if (v.Source != null) { MixSourceVoice(v, frames, tl, tr); return; }
 
         double step = v.BaseStep * v.Pitch;
         int clipFrames = v.Frames;
@@ -511,6 +564,42 @@ public sealed class AudioMixer
         if (finished) v.Finish();
     }
 
+    // Pulls one block from a streaming source into the scratch buffer, then mixes it with the same gain ramps and fades
+    // as clip voices. Sources are always pulled, even when inaudible, so their stream position keeps advancing.
+    private void MixSourceVoice(Voice v, int frames, float tl, float tr)
+    {
+        int ch = v.Channels;
+        Span<float> scratch = _sourceScratch.AsSpan(0, frames * ch);
+        int got = Math.Clamp(v.Source!.Read(scratch, frames), 0, frames);
+        Span<float> bus = v.Bus.Buffer.AsSpan(0, frames * 2);
+        float dL = (tl - v.PrevL) / frames, dR = (tr - v.PrevR) / frames;
+        float curL = v.PrevL, curR = v.PrevR;
+        float fade = v.Fade, fadeTarget = v.FadeTarget, fadeStep = v.FadeStep;
+        bool finished = got < frames;
+        for (int f = 0; f < got; f++)
+        {
+            curL += dL; curR += dR;
+            if (fadeStep != 0)
+            {
+                fade = MoveTowards(fade, fadeTarget, fadeStep);
+                if (fade == fadeTarget)
+                {
+                    fadeStep = 0;
+                    if (v.StopWhenFaded && fade <= 0) { finished = true; break; }
+                }
+            }
+            float sL, sR;
+            if (ch == 2) { sL = scratch[f * 2]; sR = scratch[f * 2 + 1]; }
+            else sL = sR = scratch[f];
+            bus[f * 2] += sL * curL * fade;
+            bus[f * 2 + 1] += sR * curR * fade;
+        }
+        v.Bus.HasSignal = true;
+        v.PrevL = tl; v.PrevR = tr;
+        v.Fade = fade; v.FadeStep = fadeStep;
+        if (finished) v.Finish();
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float MoveTowards(float value, float target, float step)
     {
@@ -522,6 +611,7 @@ public sealed class AudioMixer
     {
         public long Id;
         public AudioClip? Clip;
+        public IAudioVoiceSource? Source;
         public float[] Data = [];
         public int Channels, Frames, Priority;
         public AudioBus Bus = null!;
@@ -542,6 +632,7 @@ public sealed class AudioMixer
         public void Finish()
         {
             Clip = null;
+            Source = null;
             Data = [];
             Volatile.Write(ref Id, 0);
         }
@@ -552,6 +643,7 @@ public sealed class AudioMixer
         public VoiceCommandType Type;
         public long Id;
         public AudioClip? Clip;
+        public IAudioVoiceSource? Source;
         public AudioBus? Bus;
         public float A, B, Volume, Pan, Pitch;
         public bool Loop, Spatial;

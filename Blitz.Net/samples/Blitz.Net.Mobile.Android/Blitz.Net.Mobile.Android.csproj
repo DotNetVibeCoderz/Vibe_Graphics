@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Blitz.Net Mobile Gallery for Android (Avalonia.Android). Build an APK:
+      dotnet publish samples/Blitz.Net.Mobile.Android -c Release -f net10.0-android -p:AndroidPackageFormat=apk
+    Without the Android workload this project builds an empty placeholder so Blitz.Net.slnx still builds.
+  -->
+  <PropertyGroup>
+    <!-- XA0141: libSkiaSharp.so (from Avalonia) lacks 16 KB page alignment upstream. -->
+    <NoWarn>$(NoWarn);XA0141</NoWarn>
+    <BlitzMobile Condition="'$(BlitzMobile)' == '' and (Exists('$(NetCoreRoot)packs/Microsoft.Android.Sdk.Windows') or Exists('$(NetCoreRoot)packs/Microsoft.Android.Sdk.Linux') or Exists('$(NetCoreRoot)packs/Microsoft.Android.Sdk.Darwin'))">true</BlitzMobile>
+    <TargetFramework Condition="'$(BlitzMobile)' == 'true'">net10.0-android</TargetFramework>
+    <OutputType Condition="'$(BlitzMobile)' == 'true'">Exe</OutputType>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <RootNamespace>Blitz.Net.Mobile.Gallery</RootNamespace>
+    <AssemblyName>Blitz.Net.Mobile.Android</AssemblyName>
+    <ApplicationId>com.gravicode.blitznet.gallery</ApplicationId>
+    <ApplicationTitle>Blitz.Net Gallery</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <RuntimeIdentifiers Condition="'$(BlitzMobile)' == 'true'">android-arm64;android-x64</RuntimeIdentifiers>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- The samples assembly embeds demo sources and assets; keep the debug build fast to deploy. -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BlitzMobile)' != 'true'">
+    <Compile Remove="**\*.cs" />
+    <None Remove="**\*" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(BlitzMobile)' == 'true'">
+    <AvaloniaResource Include="..\Blitz.Net.Gallery.Avalonia\Assets\ChakraPetch-*.ttf" Link="Assets\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Blitz.Net.Gallery.Avalonia\Assets\JetBrainsMono-*.ttf" Link="Assets\%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia.Android" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Android\Blitz.Net.Android.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Samples\Blitz.Net.Samples.csproj" />
+  </ItemGroup>
+
+</Project>

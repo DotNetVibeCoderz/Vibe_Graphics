@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Blitz.Net.Editor.App</RootNamespace>
+    <AssemblyName>Blitz.Net.Editor</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\samples\Blitz.Net.Gallery.Avalonia\Assets\icon.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- The editor uses Roslyn scripting and runtime plugin loading: it is a JIT app, not Native AOT. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <NoWarn>$(NoWarn);CS1591;CS0618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\..\assets\fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\..\samples\Blitz.Net.Gallery.Avalonia\Assets\icon.ico" Link="Assets\icon.ico" />
+    <None Include="SampleProject\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.14.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Editor.Sdk\Blitz.Net.Editor.Sdk.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Editor.Tools\Blitz.Net.Editor.Tools.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Editor.VisualScripting\Blitz.Net.Editor.VisualScripting.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Editor.ShaderGraph\Blitz.Net.Editor.ShaderGraph.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Editor.AiAssets\Blitz.Net.Editor.AiAssets.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.Avalonia\Blitz.Net.Avalonia.csproj" />
+  </ItemGroup>
+
+</Project>

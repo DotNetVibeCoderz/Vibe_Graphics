@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Blitz.Net.VisualScripting.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The same MSBuild glue the NuGet package ships: every *.bvs.json is an AdditionalFile for the generator. -->
+  <Import Project="..\..\src\Blitz.Net.VisualScripting\buildTransitive\Blitz.Net.VisualScripting.props" />
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.VisualScripting\Blitz.Net.VisualScripting.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.VisualScripting.Physics\Blitz.Net.VisualScripting.Physics.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.VisualScripting.Generator\Blitz.Net.VisualScripting.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Graphs\*.bvs.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,388 @@
+{
+  "format": "blitz.visualscript",
+  "version": 1,
+  "name": "WispSwarm",
+  "seed": 3,
+  "variables": [
+    {
+      "name": "wisps",
+      "type": "list\u003Cnode\u003E"
+    },
+    {
+      "name": "radius",
+      "type": "float",
+      "value": "46"
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "event.ready",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "n2",
+        "type": "flow.for",
+        "x": 200,
+        "y": 0,
+        "inputs": {
+          "last": "5"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "game.player_position",
+        "x": 200,
+        "y": 120
+      },
+      {
+        "id": "n4",
+        "type": "game.spawn_enemy",
+        "x": 400,
+        "y": 0,
+        "inputs": {
+          "kind": "wisp"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "var.get",
+        "x": 400,
+        "y": 120,
+        "props": {
+          "name": "wisps"
+        }
+      },
+      {
+        "id": "n6",
+        "type": "list.add",
+        "x": 600,
+        "y": 0
+      },
+      {
+        "id": "n7",
+        "type": "event.update",
+        "x": 0,
+        "y": 260
+      },
+      {
+        "id": "n8",
+        "type": "var.get",
+        "x": 0,
+        "y": 380,
+        "props": {
+          "name": "wisps"
+        }
+      },
+      {
+        "id": "n9",
+        "type": "flow.foreach",
+        "x": 200,
+        "y": 260
+      },
+      {
+        "id": "n10",
+        "type": "time.total",
+        "x": 200,
+        "y": 400
+      },
+      {
+        "id": "n11",
+        "type": "math.mul",
+        "x": 400,
+        "y": 400,
+        "props": {
+          "type": "float"
+        },
+        "inputs": {
+          "b": "1.8"
+        }
+      },
+      {
+        "id": "n12",
+        "type": "math.mul",
+        "x": 400,
+        "y": 480,
+        "props": {
+          "type": "float"
+        },
+        "inputs": {
+          "b": "1.0472"
+        }
+      },
+      {
+        "id": "n13",
+        "type": "math.add",
+        "x": 600,
+        "y": 440,
+        "props": {
+          "type": "float"
+        }
+      },
+      {
+        "id": "n14",
+        "type": "math.mul",
+        "x": 400,
+        "y": 560,
+        "props": {
+          "type": "float"
+        },
+        "inputs": {
+          "b": "3"
+        }
+      },
+      {
+        "id": "n15",
+        "type": "math.unary",
+        "x": 600,
+        "y": 560,
+        "props": {
+          "fn": "sin"
+        }
+      },
+      {
+        "id": "n16",
+        "type": "math.mul",
+        "x": 800,
+        "y": 560,
+        "props": {
+          "type": "float"
+        },
+        "inputs": {
+          "b": "10"
+        }
+      },
+      {
+        "id": "n17",
+        "type": "var.get",
+        "x": 800,
+        "y": 640,
+        "props": {
+          "name": "radius"
+        }
+      },
+      {
+        "id": "n18",
+        "type": "math.add",
+        "x": 1000,
+        "y": 600,
+        "props": {
+          "type": "float"
+        }
+      },
+      {
+        "id": "n19",
+        "type": "vec.from_angle",
+        "x": 1000,
+        "y": 440
+      },
+      {
+        "id": "n20",
+        "type": "game.player_position",
+        "x": 1000,
+        "y": 360
+      },
+      {
+        "id": "n21",
+        "type": "math.add",
+        "x": 1200,
+        "y": 400,
+        "props": {
+          "type": "vector2"
+        }
+      },
+      {
+        "id": "n22",
+        "type": "scene.set_position",
+        "x": 400,
+        "y": 260,
+        "props": {
+          "space": "global"
+        }
+      }
+    ],
+    "links": [
+      {
+        "from": "n1",
+        "fromPin": "then",
+        "to": "n2",
+        "toPin": "exec"
+      },
+      {
+        "from": "n2",
+        "fromPin": "body",
+        "to": "n4",
+        "toPin": "exec"
+      },
+      {
+        "from": "n4",
+        "fromPin": "then",
+        "to": "n6",
+        "toPin": "exec"
+      },
+      {
+        "from": "n3",
+        "fromPin": "position",
+        "to": "n4",
+        "toPin": "position"
+      },
+      {
+        "from": "n5",
+        "fromPin": "value",
+        "to": "n6",
+        "toPin": "list"
+      },
+      {
+        "from": "n4",
+        "fromPin": "enemy",
+        "to": "n6",
+        "toPin": "item"
+      },
+      {
+        "from": "n7",
+        "fromPin": "then",
+        "to": "n9",
+        "toPin": "exec"
+      },
+      {
+        "from": "n9",
+        "fromPin": "body",
+        "to": "n22",
+        "toPin": "exec"
+      },
+      {
+        "from": "n8",
+        "fromPin": "value",
+        "to": "n9",
+        "toPin": "list"
+      },
+      {
+        "from": "n9",
+        "fromPin": "item",
+        "to": "n22",
+        "toPin": "target"
+      },
+      {
+        "from": "n10",
+        "fromPin": "seconds",
+        "to": "n11",
+        "toPin": "a"
+      },
+      {
+        "from": "n9",
+        "fromPin": "index",
+        "to": "n12",
+        "toPin": "a"
+      },
+      {
+        "from": "n11",
+        "fromPin": "result",
+        "to": "n13",
+        "toPin": "a"
+      },
+      {
+        "from": "n12",
+        "fromPin": "result",
+        "to": "n13",
+        "toPin": "b"
+      },
+      {
+        "from": "n10",
+        "fromPin": "seconds",
+        "to": "n14",
+        "toPin": "a"
+      },
+      {
+        "from": "n14",
+        "fromPin": "result",
+        "to": "n15",
+        "toPin": "x"
+      },
+      {
+        "from": "n15",
+        "fromPin": "result",
+        "to": "n16",
+        "toPin": "a"
+      },
+      {
+        "from": "n16",
+        "fromPin": "result",
+        "to": "n18",
+        "toPin": "a"
+      },
+      {
+        "from": "n17",
+        "fromPin": "value",
+        "to": "n18",
+        "toPin": "b"
+      },
+      {
+        "from": "n13",
+        "fromPin": "result",
+        "to": "n19",
+        "toPin": "angle"
+      },
+      {
+        "from": "n18",
+        "fromPin": "result",
+        "to": "n19",
+        "toPin": "length"
+      },
+      {
+        "from": "n20",
+        "fromPin": "position",
+        "to": "n21",
+        "toPin": "a"
+      },
+      {
+        "from": "n19",
+        "fromPin": "result",
+        "to": "n21",
+        "toPin": "b"
+      },
+      {
+        "from": "n21",
+        "fromPin": "result",
+        "to": "n22",
+        "toPin": "position"
+      }
+    ],
+    "comments": [
+      {
+        "id": "c1",
+        "text": "A new enemy behavior, written as a graph: the game only exposes game.player_position and game.spawn_enemy.",
+        "x": 0,
+        "y": -60,
+        "w": 700,
+        "h": 36,
+        "color": "#5EE6D0"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "title": "Spawn six wisps (game API, budgeted)",
+        "nodes": [
+          "n1",
+          "n2",
+          "n4",
+          "n6"
+        ],
+        "color": "#5EE6D0"
+      },
+      {
+        "id": "g2",
+        "title": "Orbit the hero",
+        "nodes": [
+          "n7",
+          "n9",
+          "n22"
+        ],
+        "color": "#FFC400"
+      }
+    ]
+  },
+  "functions": []
+}

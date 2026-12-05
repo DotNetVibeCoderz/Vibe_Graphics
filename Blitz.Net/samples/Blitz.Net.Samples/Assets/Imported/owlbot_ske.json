@@ -1,0 +1,463 @@
+{
+  "frameRate": 24,
+  "name": "owlbot",
+  "version": "5.5",
+  "compatibleVersion": "5.5",
+  "armature": [
+    {
+      "type": "Armature",
+      "frameRate": 24,
+      "name": "owlbot",
+      "bone": [
+        {
+          "name": "root",
+          "transform": {}
+        },
+        {
+          "name": "body",
+          "parent": "root",
+          "length": 20,
+          "transform": {
+            "y": -34
+          }
+        },
+        {
+          "name": "wing-back",
+          "parent": "body",
+          "length": 24,
+          "transform": {
+            "x": -16,
+            "y": -6
+          }
+        },
+        {
+          "name": "wing-front",
+          "parent": "body",
+          "length": 24,
+          "transform": {
+            "x": 16,
+            "y": -6
+          }
+        },
+        {
+          "name": "antenna",
+          "parent": "body",
+          "length": 12,
+          "transform": {
+            "x": 2,
+            "y": -20
+          }
+        },
+        {
+          "name": "eyes",
+          "parent": "body",
+          "transform": {
+            "x": 2,
+            "y": -6
+          }
+        },
+        {
+          "name": "foot-back",
+          "parent": "body",
+          "transform": {
+            "x": -8,
+            "y": 20
+          }
+        },
+        {
+          "name": "foot-front",
+          "parent": "body",
+          "transform": {
+            "x": 9,
+            "y": 20
+          }
+        }
+      ],
+      "slot": [
+        {
+          "name": "wing-back",
+          "parent": "wing-back",
+          "color": {
+            "rM": 75,
+            "gM": 75,
+            "bM": 85
+          }
+        },
+        {
+          "name": "foot-back",
+          "parent": "foot-back"
+        },
+        {
+          "name": "foot-front",
+          "parent": "foot-front"
+        },
+        {
+          "name": "body",
+          "parent": "body"
+        },
+        {
+          "name": "eyes",
+          "parent": "eyes"
+        },
+        {
+          "name": "antenna",
+          "parent": "antenna"
+        },
+        {
+          "name": "wing-front",
+          "parent": "wing-front"
+        }
+      ],
+      "skin": [
+        {
+          "name": "",
+          "slot": [
+            {
+              "name": "wing-back",
+              "display": [
+                {
+                  "name": "wing",
+                  "transform": {
+                    "x": -12,
+                    "scX": -1
+                  }
+                }
+              ]
+            },
+            {
+              "name": "foot-back",
+              "display": [
+                {
+                  "name": "foot",
+                  "transform": {
+                    "y": 2
+                  }
+                }
+              ]
+            },
+            {
+              "name": "foot-front",
+              "display": [
+                {
+                  "name": "foot",
+                  "transform": {
+                    "y": 2
+                  }
+                }
+              ]
+            },
+            {
+              "name": "body",
+              "display": [
+                {
+                  "name": "body",
+                  "transform": {}
+                }
+              ]
+            },
+            {
+              "name": "eyes",
+              "display": [
+                {
+                  "name": "eyes",
+                  "transform": {}
+                },
+                {
+                  "name": "eyes-closed",
+                  "transform": {}
+                }
+              ]
+            },
+            {
+              "name": "antenna",
+              "display": [
+                {
+                  "name": "antenna",
+                  "transform": {
+                    "y": -8
+                  }
+                }
+              ]
+            },
+            {
+              "name": "wing-front",
+              "display": [
+                {
+                  "name": "wing",
+                  "transform": {
+                    "x": 12
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "animation": [
+        {
+          "duration": 12,
+          "playTimes": 0,
+          "name": "fly",
+          "bone": [
+            {
+              "name": "wing-front",
+              "rotateFrame": [
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": -35
+                },
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": 30
+                },
+                {
+                  "duration": 0,
+                  "rotate": -35
+                }
+              ]
+            },
+            {
+              "name": "wing-back",
+              "rotateFrame": [
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": 35
+                },
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": -30
+                },
+                {
+                  "duration": 0,
+                  "rotate": 35
+                }
+              ]
+            },
+            {
+              "name": "antenna",
+              "rotateFrame": [
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": -12
+                },
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": 10
+                },
+                {
+                  "duration": 0,
+                  "rotate": -12
+                }
+              ]
+            },
+            {
+              "name": "body",
+              "translateFrame": [
+                {
+                  "duration": 6,
+                  "curve": [
+                    0.5,
+                    0,
+                    0.5,
+                    1
+                  ],
+                  "y": 0
+                },
+                {
+                  "duration": 6,
+                  "curve": [
+                    0.5,
+                    0,
+                    0.5,
+                    1
+                  ],
+                  "y": -7
+                },
+                {
+                  "duration": 0,
+                  "y": 0
+                }
+              ]
+            },
+            {
+              "name": "foot-front",
+              "rotateFrame": [
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": 20
+                },
+                {
+                  "duration": 6,
+                  "tweenEasing": 0,
+                  "rotate": 35
+                },
+                {
+                  "duration": 0,
+                  "tweenEasing": 0,
+                  "rotate": 20
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "duration": 48,
+          "playTimes": 0,
+          "name": "idle",
+          "bone": [
+            {
+              "name": "body",
+              "scaleFrame": [
+                {
+                  "duration": 24,
+                  "tweenEasing": 2,
+                  "x": 1,
+                  "y": 1
+                },
+                {
+                  "duration": 24,
+                  "tweenEasing": 2,
+                  "x": 1.036,
+                  "y": 0.94
+                },
+                {
+                  "duration": 0,
+                  "tweenEasing": 2,
+                  "x": 1,
+                  "y": 1
+                }
+              ]
+            },
+            {
+              "name": "wing-front",
+              "rotateFrame": [
+                {
+                  "duration": 24,
+                  "tweenEasing": 0,
+                  "rotate": 8
+                },
+                {
+                  "duration": 24,
+                  "tweenEasing": 0,
+                  "rotate": 14
+                },
+                {
+                  "duration": 0,
+                  "rotate": 8
+                }
+              ]
+            },
+            {
+              "name": "wing-back",
+              "rotateFrame": [
+                {
+                  "duration": 24,
+                  "tweenEasing": 0,
+                  "rotate": -8
+                },
+                {
+                  "duration": 24,
+                  "tweenEasing": 0,
+                  "rotate": -14
+                },
+                {
+                  "duration": 0,
+                  "rotate": -8
+                }
+              ]
+            }
+          ],
+          "slot": [
+            {
+              "name": "eyes",
+              "displayFrame": [
+                {
+                  "duration": 36
+                },
+                {
+                  "duration": 3,
+                  "value": 1
+                },
+                {
+                  "duration": 3
+                },
+                {
+                  "duration": 3,
+                  "value": 1
+                },
+                {
+                  "duration": 3
+                }
+              ]
+            },
+            {
+              "name": "antenna",
+              "colorFrame": [
+                {
+                  "duration": 24,
+                  "tweenEasing": 0,
+                  "value": {
+                    "aM": 100
+                  }
+                },
+                {
+                  "duration": 24,
+                  "tweenEasing": 0,
+                  "value": {
+                    "aM": 40
+                  }
+                },
+                {
+                  "duration": 0,
+                  "tweenEasing": 0,
+                  "value": {
+                    "aM": 100
+                  }
+                }
+              ]
+            }
+          ],
+          "zOrder": {
+            "frame": [
+              {
+                "duration": 24
+              },
+              {
+                "duration": 24,
+                "zOrder": [
+                  5,
+                  -3
+                ]
+              }
+            ]
+          },
+          "frame": [
+            {
+              "duration": 24
+            },
+            {
+              "duration": 24,
+              "events": [
+                {
+                  "name": "beep"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "defaultActions": [
+        {
+          "gotoAndPlay": "fly"
+        }
+      ]
+    }
+  ]
+}

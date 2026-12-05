@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Content</RootNamespace>
+    <PackageId>Blitz.Net.Content</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net content pipeline: a content.json manifest (atlases from globs, texture resize/premultiply/BC1-BC3-BC7 compression, audio transcoding to WAV, copy rules), an incremental hash-cached builder, MSBuild targets that build content before Build and include it as content, and the engine behind `blitz assets`. Fast paths in Rust (blitz_assets: image, rayon, intel_tex_2, symphonia) with managed fallbacks. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);content-pipeline;assets;texture-compression;bc7;msbuild</PackageTags>
+    <!-- The MSBuild task and its dependencies are also packed under tasks/net10.0 for the build/ targets. -->
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);BlitzContentPackTask</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Audio\Blitz.Net.Audio.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Audio.Codecs\Blitz.Net.Audio.Codecs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compile-time only: MSBuild provides these assemblies when it runs the task. -->
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Content.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="build\Blitz.Net.Content.props" Pack="true" PackagePath="build\" />
+    <None Include="build\Blitz.Net.Content.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <Target Name="BlitzContentPackTask">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(OutputPath)*.dll;$(OutputPath)*.deps.json" Exclude="$(OutputPath)Microsoft.Build*.dll" PackagePath="tasks\$(TargetFramework)\" />
+      <TfmSpecificPackageFile Include="$(OutputPath)$(BlitzAssetsFileName)" Condition="Exists('$(OutputPath)$(BlitzAssetsFileName)')" PackagePath="tasks\$(TargetFramework)\" />
+    </ItemGroup>
+  </Target>
+
+  <Import Project="BlitzAssets.targets" />
+
+</Project>

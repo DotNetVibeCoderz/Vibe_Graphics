@@ -1,0 +1,55 @@
+{
+  "format": "blitz.visualscript",
+  "version": 1,
+  "name": "PlayerSpy",
+  "seed": 1,
+  "variables": [],
+  "graph": {
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "event.update",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "n2",
+        "type": "scene.find_in_group",
+        "x": 0,
+        "y": 120,
+        "inputs": {
+          "group": "player"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "scene.set_position",
+        "x": 200,
+        "y": 0,
+        "props": {
+          "space": "global"
+        },
+        "inputs": {
+          "position": "8,8"
+        }
+      }
+    ],
+    "links": [
+      {
+        "from": "n1",
+        "fromPin": "then",
+        "to": "n3",
+        "toPin": "exec"
+      },
+      {
+        "from": "n2",
+        "fromPin": "node",
+        "to": "n3",
+        "toPin": "target"
+      }
+    ],
+    "comments": [],
+    "groups": []
+  },
+  "functions": []
+}

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Android head. Needs the Android workload: dotnet workload install android
+    Run on a device or emulator: dotnet build -t:Run -f net10.0-android
+    APK: dotnet publish -c Release -f net10.0-android -p:AndroidPackageFormat=apk
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationId>com.companyname.$([System.String]::Copy('BlitzGame').ToLowerInvariant().Replace('.', '').Replace('-', '').Replace('_', ''))</ApplicationId>
+    <ApplicationTitle>BlitzGame</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="AVALONIA_VERSION" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="AVALONIA_VERSION" />
+    <PackageReference Include="Blitz.Net.Android" Version="BLITZ_VERSION" />
+    <ProjectReference Include="..\BlitzGame\BlitzGame.csproj" />
+  </ItemGroup>
+
+</Project>

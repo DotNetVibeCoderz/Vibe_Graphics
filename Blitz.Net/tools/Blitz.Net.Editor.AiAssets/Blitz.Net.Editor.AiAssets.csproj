@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Editor.AiAssets</RootNamespace>
+    <PackageId>Blitz.Net.Editor.AiAssets</PackageId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Editor plugin (Avalonia, JIT editor): not intended for Native AOT. Games use Blitz.Net.AI.Content, which is AOT-safe. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <Description>AI Assets panel for the Blitz.Net editor: prompt, style presets, size and post-processing toggles, a preview grid of generated sprites, icons, Blob47 tilesets and animated sprite sheets with their pipeline stages, and "Add to project". Works offline with the procedural generator; uses OpenAI / Azure OpenAI images when BLITZ_IMAGE_* is set. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>blitz;gamedev;2d;editor;avalonia;ai;image-generation;pixel-art;plugin</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Editor.Sdk\Blitz.Net.Editor.Sdk.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Editor.Tools\Blitz.Net.Editor.Tools.csproj" />
+    <ProjectReference Include="..\..\src\Blitz.Net.AI.Content\Blitz.Net.AI.Content.csproj" />
+  </ItemGroup>
+
+</Project>

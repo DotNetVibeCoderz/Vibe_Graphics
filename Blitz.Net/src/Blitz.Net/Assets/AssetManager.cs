@@ -89,6 +89,19 @@ public sealed class AssetManager
     public AssetManager AddSource(IAssetSource source) { _sources.Add(source); return this; }
     public AssetManager AddDirectory(string path) => AddSource(new FileSystemSource(path));
 
+    /// <summary>
+    /// Inserts a source at <paramref name="index"/> (0 = searched first). Overlays such as a mod file system go in front
+    /// of the base game's sources so their files win.
+    /// </summary>
+    public AssetManager InsertSource(int index, IAssetSource source)
+    {
+        _sources.Insert(Math.Clamp(index, 0, _sources.Count), source);
+        return this;
+    }
+
+    /// <summary>Removes a source; returns false when it was not added. Cached assets are kept (call <see cref="Clear"/> or <see cref="Unload"/>).</summary>
+    public bool RemoveSource(IAssetSource source) => _sources.Remove(source);
+
     public void RegisterLoader<T>(Func<Stream, string, AssetManager, T> loader) where T : notnull =>
         _loaders[typeof(T)] = (s, p, a) => loader(s, p, a);
 

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.VisualScripting</RootNamespace>
+    <PackageId>Blitz.Net.VisualScripting</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blueprint-style visual scripting for Blitz.Net: a .bvs.json graph format with typed variables, exec and data pins, comments, groups and functions; a validator; an allocation-free interpreter (flat instruction list, value-slot frames, coroutines, live debugging hooks); and a Roslyn source generator that compiles graphs to C# Node classes for Native AOT. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);visual-scripting;blueprint;node-graph;source-generator</PackageTags>
+    <!-- CA2255: the module initializer only registers VisualScriptNode with NodeRegistry (AOT-safe, no reflection). -->
+    <NoWarn>$(NoWarn);CA2255</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <!-- The generator ships inside this package (analyzers/dotnet/cs); it is not referenced as an assembly. -->
+    <ProjectReference Include="..\Blitz.Net.VisualScripting.Generator\Blitz.Net.VisualScripting.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- MSBuild glue: every **/*.bvs.json becomes an AdditionalFile for the generator. -->
+  <ItemGroup>
+    <None Include="buildTransitive\Blitz.Net.VisualScripting.props" Pack="true" PackagePath="buildTransitive\Blitz.Net.VisualScripting.props;build\Blitz.Net.VisualScripting.props" />
+  </ItemGroup>
+
+  <Target Name="_VsAddGeneratorToPackage" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="..\Blitz.Net.VisualScripting.Generator\Blitz.Net.VisualScripting.Generator.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_VsGeneratorAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_VsGeneratorAssembly)" Pack="true" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.VisualScripting.Tests" />
+  </ItemGroup>
+
+</Project>

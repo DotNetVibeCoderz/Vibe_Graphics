@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Mobile</RootNamespace>
+    <PackageId>Blitz.Net.Mobile</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Touch-first controls for Blitz.Net: a virtual joystick (fixed or floating, with dead zone), buttons and a d-pad mapped to InputMap actions, and a tap / double-tap / long-press / swipe / pan / pinch gesture recognizer. Everything draws with SpriteBatch in screen space, scales with DPI and respects safe-area insets. Also the shared app-lifecycle and screen model used by the Android and iOS hosts. Pure managed: runs on desktop and in the browser too, where the mouse simulates a finger. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);mobile;touch;android;ios;joystick;gestures</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared Avalonia glue compiled into Blitz.Net.Android and Blitz.Net.iOS (linked), not into this platform-neutral library. -->
+    <Compile Remove="Hosting\**" />
+    <None Include="Hosting\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Audio\Blitz.Net.Audio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Mobile.Tests" />
+  </ItemGroup>
+
+</Project>

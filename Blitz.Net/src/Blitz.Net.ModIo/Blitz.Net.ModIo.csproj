@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.ModIo</RootNamespace>
+    <PackageId>Blitz.Net.ModIo</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>$(PackageTags);modio;mod.io;modding;ugc</PackageTags>
+    <Description>Blitz.Net mod.io client: REST v1 over HttpClient with System.Text.Json source generation (Native AOT safe). Browse and search mods with filters, list files, download with progress and MD5 verification, subscribe, rate, upload mod files, and email-code or OAuth token authentication. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.ModIo.Tests" />
+  </ItemGroup>
+
+</Project>

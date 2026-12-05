@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Audio.Codecs</RootNamespace>
+    <PackageId>Blitz.Net.Audio.Codecs</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net audio codecs: OGG Vorbis (NVorbis) and MP3 (NLayer) decoding into AudioClips resampled to the mixer rate, plus StreamingClip, which decodes long music on a background thread into a ring buffer so it never has to be fully loaded. Includes AssetManager loaders for .ogg, .mp3 and .wav. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);audio;ogg;vorbis;mp3;streaming</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Audio\Blitz.Net.Audio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Both are MIT licensed, fully managed and reflection free. -->
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <PackageReference Include="NLayer" Version="3.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Audio.Codecs.Tests" />
+  </ItemGroup>
+
+</Project>

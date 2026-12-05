@@ -1,0 +1,47 @@
+{
+  "name": "Coroutine",
+  "variables": [ { "name": "ticks", "type": "int" } ],
+  "graph": {
+    "nodes": [
+      { "id": "r", "type": "event.ready", "x": 0, "y": 0 },
+      { "id": "p1", "type": "debug.print", "x": 200, "y": 0, "inputs": { "value": "start" } },
+      { "id": "d", "type": "flow.delay", "x": 400, "y": 0, "inputs": { "seconds": "0.25" } },
+      { "id": "p2", "type": "debug.print", "x": 600, "y": 0, "inputs": { "value": "after delay" } },
+      { "id": "w", "type": "flow.wait_frames", "x": 800, "y": 0, "inputs": { "frames": "3" } },
+      { "id": "p3", "type": "debug.print", "x": 1000, "y": 0, "inputs": { "value": "after frames" } },
+
+      { "id": "t", "type": "event.timer", "x": 0, "y": 200, "props": { "interval": "0.1", "repeat": "true" } },
+      { "id": "pt", "type": "debug.print", "x": 200, "y": 200 },
+      { "id": "em", "type": "scene.emit_signal", "x": 400, "y": 200, "inputs": { "name": "ping" } },
+      { "id": "sig", "type": "event.signal", "x": 0, "y": 400, "props": { "name": "ping" } },
+      { "id": "ps", "type": "debug.print", "x": 200, "y": 400 },
+
+      { "id": "t2", "type": "event.timer", "x": 0, "y": 550, "props": { "interval": "0.3", "repeat": "false" } },
+      { "id": "p_one", "type": "debug.print", "x": 200, "y": 550, "inputs": { "value": "oneshot" } },
+
+      { "id": "u", "type": "event.update", "x": 0, "y": 700 },
+      { "id": "d2", "type": "flow.delay", "x": 200, "y": 700, "inputs": { "seconds": "0.05" } },
+      { "id": "g_t", "type": "var.get", "x": 200, "y": 850, "props": { "name": "ticks" } },
+      { "id": "at", "type": "math.add", "x": 400, "y": 850, "props": { "type": "int" }, "inputs": { "b": "1" } },
+      { "id": "st", "type": "var.set", "x": 400, "y": 700, "props": { "name": "ticks" } }
+    ],
+    "links": [
+      { "from": "r", "fromPin": "then", "to": "p1", "toPin": "exec" },
+      { "from": "p1", "fromPin": "then", "to": "d", "toPin": "exec" },
+      { "from": "d", "fromPin": "then", "to": "p2", "toPin": "exec" },
+      { "from": "p2", "fromPin": "then", "to": "w", "toPin": "exec" },
+      { "from": "w", "fromPin": "then", "to": "p3", "toPin": "exec" },
+      { "from": "t", "fromPin": "then", "to": "pt", "toPin": "exec" },
+      { "from": "pt", "fromPin": "then", "to": "em", "toPin": "exec" },
+      { "from": "t", "fromPin": "count", "to": "pt", "toPin": "value" },
+      { "from": "t", "fromPin": "count", "to": "em", "toPin": "arg" },
+      { "from": "sig", "fromPin": "then", "to": "ps", "toPin": "exec" },
+      { "from": "sig", "fromPin": "arg", "to": "ps", "toPin": "value" },
+      { "from": "t2", "fromPin": "then", "to": "p_one", "toPin": "exec" },
+      { "from": "u", "fromPin": "then", "to": "d2", "toPin": "exec" },
+      { "from": "d2", "fromPin": "then", "to": "st", "toPin": "exec" },
+      { "from": "g_t", "fromPin": "value", "to": "at", "toPin": "a" },
+      { "from": "at", "fromPin": "result", "to": "st", "toPin": "value" }
+    ]
+  }
+}

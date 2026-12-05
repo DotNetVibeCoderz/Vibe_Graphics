@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Editor.Tools</RootNamespace>
+    <PackageId>Blitz.Net.Editor.Tools</PackageId>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Editor plugin library (Avalonia controls, loaded by the JIT editor): not intended for Native AOT. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <Description>Content editors for the Blitz.Net editor, built as SDK plugins: tilemap painting with a tile palette and autotile brushes, an animation timeline, a sprite frame strip editor, an animation state machine graph, a 2D bone posing tool, and the reusable GraphCanvas node-graph control. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>blitz;gamedev;2d;editor;avalonia;tilemap;animation;plugin</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Editor.Sdk\Blitz.Net.Editor.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Editor.Tools.Tests" />
+  </ItemGroup>
+
+</Project>

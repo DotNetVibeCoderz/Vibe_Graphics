@@ -1,0 +1,36 @@
+<Project>
+  <!--
+    Runs the Blitz.Net content build before Build when $(BlitzContentManifest) (default: content.json next to the
+    project) exists, then includes every output as Content copied to $(OutDir)$(BlitzContentFolder)/.
+    Incremental: unchanged inputs are skipped through the hash cache in the intermediate folder.
+
+      <PropertyGroup>
+        <BlitzContentEnabled>false</BlitzContentEnabled>     turn it off
+        <BlitzContentManifest>art/content.json</BlitzContentManifest>
+        <BlitzContentFolder>Assets</BlitzContentFolder>       folder under the output directory
+      </PropertyGroup>
+
+    The task runs out of process (TaskHostFactory) so the native blitz_assets library never locks MSBuild nodes.
+  -->
+  <PropertyGroup>
+    <BlitzContentTaskAssembly Condition="'$(BlitzContentTaskAssembly)' == ''">$(MSBuildThisFileDirectory)..$([System.IO.Path]::DirectorySeparatorChar)tasks$([System.IO.Path]::DirectorySeparatorChar)net10.0$([System.IO.Path]::DirectorySeparatorChar)Blitz.Net.Content.dll</BlitzContentTaskAssembly>
+    <BlitzContentIntermediate Condition="'$(BlitzContentIntermediate)' == ''">$(BaseIntermediateOutputPath)BlitzContent$([System.IO.Path]::DirectorySeparatorChar)</BlitzContentIntermediate>
+  </PropertyGroup>
+
+  <UsingTask TaskName="Blitz.Net.Content.MSBuild.BlitzContentBuild" AssemblyFile="$(BlitzContentTaskAssembly)" TaskFactory="TaskHostFactory" />
+
+  <Target Name="BlitzContentBuild" BeforeTargets="BeforeBuild"
+          Condition="'$(BlitzContentEnabled)' == 'true' and Exists('$(BlitzContentManifest)')">
+    <BlitzContentBuild Manifest="$(BlitzContentManifest)" OutputDirectory="$(BlitzContentIntermediate)">
+      <Output TaskParameter="Outputs" ItemName="_BlitzContentOutput" />
+    </BlitzContentBuild>
+    <ItemGroup>
+      <Content Include="@(_BlitzContentOutput)" Link="$(BlitzContentFolder)\%(_BlitzContentOutput.RelativePath)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BlitzContentClean" AfterTargets="Clean" Condition="Exists('$(BlitzContentIntermediate)')">
+    <RemoveDir Directories="$(BlitzContentIntermediate)" />
+  </Target>
+</Project>

@@ -11,36 +11,25 @@ namespace Blitz.Net.Graphics;
 /// </summary>
 public sealed class SpriteBatch
 {
-    private enum Kind : byte { Sprite, Convex, Circle }
-
-    private struct Command
-    {
-        public Kind Kind;
-        public BlendMode Blend;
-        public Texture2D? Texture;
-        public RectI Source;
-        public Matrix3x2 Transform;
-        public uint Color;
-        public float Depth;
-        public int Order;
-        public Vector2 P0, P1, P2, P3;
-        public byte PointCount;
-        public float Radius, InnerRadius;
-        public int MinY, MaxY;
-    }
-
-    private Command[] _commands;
+    private DrawCommand[] _commands;
     private int _count;
     private bool _active;
     private Texture2D? _target;
     private Matrix3x2 _transform;
     private SpriteSortMode _sort;
     private RectI _scissor;
-    private readonly Comparison<Command> _backToFront = (a, b) => a.Depth != b.Depth ? a.Depth.CompareTo(b.Depth) : a.Order.CompareTo(b.Order);
-    private readonly Comparison<Command> _frontToBack = (a, b) => a.Depth != b.Depth ? b.Depth.CompareTo(a.Depth) : a.Order.CompareTo(b.Order);
+    private readonly Comparison<DrawCommand> _backToFront = (a, b) => a.Depth != b.Depth ? a.Depth.CompareTo(b.Depth) : a.Order.CompareTo(b.Order);
+    private readonly Comparison<DrawCommand> _frontToBack = (a, b) => a.Depth != b.Depth ? b.Depth.CompareTo(a.Depth) : a.Order.CompareTo(b.Order);
 
     /// <summary>Blend mode applied to subsequent draws. Reset by <see cref="Begin"/>.</summary>
     public BlendMode Blend { get; set; }
+
+    /// <summary>
+    /// GPU material id recorded into subsequent draws (<see cref="DrawCommand.MaterialId"/>; 0 = none). Reset by
+    /// <see cref="Begin"/>. Backends that support materials (Blitz.Net.Gpu) shade those draws with it; the CPU
+    /// rasterizer ignores it.
+    /// </summary>
+    public ushort MaterialId { get; set; }
 
     /// <summary>Minimum number of commands before rendering is parallelised.</summary>
     public int ParallelThreshold { get; set; } = 64;
@@ -51,7 +40,19 @@ public sealed class SpriteBatch
     /// <summary>Total draw calls since the counter was last reset by the host (for profilers).</summary>
     public long TotalCommands { get; set; }
 
-    public SpriteBatch(int initialCapacity = 2048) => _commands = new Command[initialCapacity];
+    /// <summary>
+    /// Optional renderer that receives the recorded commands at <see cref="End"/> (for example the wgpu backend
+    /// in Blitz.Net.Gpu). When it returns false, or is null, the built-in CPU rasterizer draws the batch.
+    /// </summary>
+    public IRenderBackend? Backend { get; set; }
+
+    /// <summary>
+    /// Process-wide diagnostics hook (editor frame debugger, profilers): sees every batch, after sorting, before
+    /// it is rendered. Keep implementations cheap; leave null in shipping builds.
+    /// </summary>
+    public static IBatchObserver? Observer { get; set; }
+
+    public SpriteBatch(int initialCapacity = 2048) => _commands = new DrawCommand[initialCapacity];
 
     public bool IsActive => _active;
     public Matrix3x2 Transform => _transform;
@@ -62,11 +63,11 @@ public sealed class SpriteBatch
     {
         if (_active) throw new InvalidOperationException("Begin called twice without End.");
         _active = true; _target = target; _transform = transform ?? Matrix3x2.Identity;
-        _sort = sortMode; Blend = blend; _count = 0;
+        _sort = sortMode; Blend = blend; MaterialId = 0; _count = 0;
         _scissor = scissor is { } s ? RectI.Intersect(s, target.Bounds) : target.Bounds;
     }
 
-    private ref Command Push()
+    private ref DrawCommand Push()
     {
         if (!_active) throw new InvalidOperationException("Call Begin before drawing.");
         if (_count == _commands.Length) Array.Resize(ref _commands, _count * 2);
@@ -74,6 +75,7 @@ public sealed class SpriteBatch
         c = default;
         c.Order = _count++;
         c.Blend = Blend;
+        c.MaterialId = MaterialId;
         return ref c;
     }
 
@@ -130,7 +132,7 @@ public sealed class SpriteBatch
     public void DrawTransformed(TextureRegion region, in Matrix3x2 localToWorld, Color color, float depth = 0f)
     {
         ref var c = ref Push();
-        c.Kind = Kind.Sprite;
+        c.Kind = DrawKind.Sprite;
         c.Texture = region.Texture;
         c.Source = region.Source;
         c.Transform = localToWorld * _transform;
@@ -191,7 +193,7 @@ public sealed class SpriteBatch
     public void FillTriangle(Vector2 a, Vector2 b, Vector2 c, Color color, float depth = 0f)
     {
         ref var cmd = ref Push();
-        cmd.Kind = Kind.Convex; cmd.Color = color.Premultiplied(); cmd.Depth = depth; cmd.PointCount = 3;
+        cmd.Kind = DrawKind.Convex; cmd.Color = color.Premultiplied(); cmd.Depth = depth; cmd.PointCount = 3;
         cmd.P0 = Vector2.Transform(a, _transform); cmd.P1 = Vector2.Transform(b, _transform); cmd.P2 = Vector2.Transform(c, _transform);
         SetYRange(ref cmd, MathF.Min(cmd.P0.Y, MathF.Min(cmd.P1.Y, cmd.P2.Y)), MathF.Max(cmd.P0.Y, MathF.Max(cmd.P1.Y, cmd.P2.Y)));
     }
@@ -200,7 +202,7 @@ public sealed class SpriteBatch
     public void FillQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color color, float depth = 0f)
     {
         ref var cmd = ref Push();
-        cmd.Kind = Kind.Convex; cmd.Color = color.Premultiplied(); cmd.Depth = depth; cmd.PointCount = 4;
+        cmd.Kind = DrawKind.Convex; cmd.Color = color.Premultiplied(); cmd.Depth = depth; cmd.PointCount = 4;
         cmd.P0 = Vector2.Transform(a, _transform); cmd.P1 = Vector2.Transform(b, _transform);
         cmd.P2 = Vector2.Transform(c, _transform); cmd.P3 = Vector2.Transform(d, _transform);
         SetYRange(ref cmd, MathF.Min(MathF.Min(cmd.P0.Y, cmd.P1.Y), MathF.Min(cmd.P2.Y, cmd.P3.Y)),
@@ -218,7 +220,7 @@ public sealed class SpriteBatch
         // Circles stay circles only under uniform scale + translation; take the scale from the matrix.
         float scale = MathF.Sqrt(MathF.Abs(_transform.M11 * _transform.M22 - _transform.M12 * _transform.M21));
         ref var c = ref Push();
-        c.Kind = Kind.Circle; c.Color = color.Premultiplied(); c.Depth = depth;
+        c.Kind = DrawKind.Circle; c.Color = color.Premultiplied(); c.Depth = depth;
         c.P0 = Vector2.Transform(center, _transform); c.Radius = radius * scale; c.InnerRadius = inner * scale;
         SetYRange(ref c, c.P0.Y - c.Radius - 1, c.P0.Y + c.Radius + 1);
     }
@@ -249,7 +251,7 @@ public sealed class SpriteBatch
 
     // ---------------------------------------------------------------- submit
 
-    private void SetYRange(ref Command c, float minY, float maxY)
+    private void SetYRange(ref DrawCommand c, float minY, float maxY)
     {
         c.MinY = Math.Max(_scissor.Y, (int)MathF.Floor(minY));
         c.MaxY = Math.Min(_scissor.Bottom, (int)MathF.Ceiling(maxY));
@@ -269,6 +271,15 @@ public sealed class SpriteBatch
 
         if (_sort == SpriteSortMode.BackToFront) _commands.AsSpan(0, _count).Sort(_backToFront);
         else if (_sort == SpriteSortMode.FrontToBack) _commands.AsSpan(0, _count).Sort(_frontToBack);
+
+        var commands = new ReadOnlySpan<DrawCommand>(_commands, 0, _count);
+        Observer?.OnBatch(target, _scissor, commands);
+        if (Backend is { } backend && backend.Render(target, _scissor, commands))
+        {
+            target.MarkDirty();
+            Array.Clear(_commands, 0, _count);
+            return;
+        }
 
         int height = _scissor.Height;
         int bands = Math.Clamp(Math.Min(Environment.ProcessorCount * 2, height / 24), 1, 64);
@@ -314,14 +325,14 @@ public sealed class SpriteBatch
             if (c.MaxY <= clip.Y || c.MinY >= clip.Bottom) continue;
             switch (c.Kind)
             {
-                case Kind.Sprite:
+                case DrawKind.Sprite:
                     Rasterizer.DrawSprite(target, clip, c.Texture!, c.Source, c.Transform, c.Color, c.Blend);
                     break;
-                case Kind.Convex:
+                case DrawKind.Convex:
                     pts[0] = c.P0; pts[1] = c.P1; pts[2] = c.P2; pts[3] = c.P3;
                     Rasterizer.FillConvex(target, clip, pts[..c.PointCount], c.Color, c.Blend);
                     break;
-                case Kind.Circle:
+                case DrawKind.Circle:
                     Rasterizer.FillCircle(target, clip, c.P0, c.Radius, c.InnerRadius, c.Color, c.Blend);
                     break;
             }

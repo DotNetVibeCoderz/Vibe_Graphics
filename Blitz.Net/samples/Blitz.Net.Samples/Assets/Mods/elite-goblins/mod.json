@@ -1,0 +1,12 @@
+{
+  "id": "elite-goblins",
+  "name": "Elite Goblins",
+  "version": "1.2.0",
+  "authors": ["Gravicode Studios"],
+  "description": "Goblin warlords and toxic slimes: new sprites and a rebalance.",
+  "game": "modding-demo",
+  "engine": ">=0.1.0",
+  "permissions": [],
+  "content": ["content"],
+  "tags": ["data", "retexture", "balance"]
+}

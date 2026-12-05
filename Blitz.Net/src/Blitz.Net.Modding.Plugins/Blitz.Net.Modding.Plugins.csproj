@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.Modding.Plugins</RootNamespace>
+    <PackageId>Blitz.Net.Modding.Plugins</PackageId>
+    <!-- Loads assemblies at run time with collectible AssemblyLoadContexts and reflection: JIT only, never Native AOT or the browser. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>$(PackageTags);modding;plugins;assemblyloadcontext;hot-reload</PackageTags>
+    <Description>Assembly plugins for Blitz.Net mods: loads IGamePlugin assemblies from mods into collectible AssemblyLoadContexts that share the engine assemblies, runs the OnLoad/OnEnable/OnDisable/OnUnload lifecycle and unloads them again; the same loader drops editor extensions (IEditorPlugin) in as mods. Plugins are trusted code (.NET cannot sandbox assemblies) and need a JIT runtime: they do not work in Native AOT builds or the browser, where scripted mods are the answer. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net.Modding\Blitz.Net.Modding.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.Modding.Tests" />
+  </ItemGroup>
+
+</Project>

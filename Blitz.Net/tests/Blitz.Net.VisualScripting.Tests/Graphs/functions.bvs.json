@@ -1,0 +1,138 @@
+{
+  "name": "Functions",
+  "seed": 42,
+  "variables": [ { "name": "x", "type": "float" }, { "name": "tint", "type": "color", "value": "#FF8000" } ],
+  "graph": {
+    "nodes": [
+      { "id": "r", "type": "event.ready", "x": 0, "y": 0 },
+      { "id": "fl", "type": "flow.for", "x": 200, "y": 0, "inputs": { "first": "0", "last": "7" } },
+      { "id": "cf", "type": "function.call", "x": 400, "y": 0, "props": { "function": "Fib" } },
+      { "id": "p", "type": "debug.print", "x": 600, "y": 0 },
+      { "id": "cp", "type": "function.call", "x": 400, "y": 150, "props": { "function": "Polar" }, "inputs": { "angle": "0.5", "len": "10" } },
+      { "id": "pp", "type": "debug.print", "x": 600, "y": 150 },
+      { "id": "ps", "type": "debug.print", "x": 800, "y": 150 },
+
+      { "id": "u", "type": "event.update", "x": 0, "y": 350 },
+      { "id": "rnd", "type": "math.random_float", "x": 0, "y": 500, "inputs": { "min": "0", "max": "10" } },
+      { "id": "ri", "type": "math.random_int", "x": 0, "y": 600, "inputs": { "min": "0", "max": "100" } },
+      { "id": "sx", "type": "var.set", "x": 200, "y": 350, "props": { "name": "x" } },
+      { "id": "pr", "type": "debug.print", "x": 400, "y": 350 },
+      { "id": "tt", "type": "time.total", "x": 200, "y": 700 },
+      { "id": "sn", "type": "math.unary", "x": 380, "y": 700, "props": { "fn": "sin" } },
+      { "id": "vl", "type": "vec.lerp", "x": 560, "y": 700, "inputs": { "a": "0,0", "b": "100,50" } },
+      { "id": "mv", "type": "scene.set_position", "x": 600, "y": 350 },
+      { "id": "mk", "type": "vec.make", "x": 560, "y": 850, "inputs": { "y": "3" } },
+      { "id": "nz", "type": "vec.normalize", "x": 740, "y": 850 },
+      { "id": "ang", "type": "vec.angle", "x": 920, "y": 850 },
+      { "id": "rot", "type": "scene.set_rotation", "x": 800, "y": 350 },
+      { "id": "gt5", "type": "math.compare", "x": 900, "y": 600, "props": { "op": "gt", "type": "float" }, "inputs": { "b": "5" } },
+      { "id": "nt", "type": "logic.not", "x": 900, "y": 700 },
+      { "id": "and", "type": "logic.and", "x": 1080, "y": 600 },
+      { "id": "sel", "type": "logic.select", "x": 1240, "y": 600, "props": { "type": "string" }, "inputs": { "a": "big", "b": "small" } },
+      { "id": "psel", "type": "debug.print", "x": 1000, "y": 350 },
+      { "id": "gx", "type": "var.get", "x": 1240, "y": 800, "props": { "name": "x" } },
+      { "id": "cl", "type": "math.clamp", "x": 1400, "y": 800, "inputs": { "min": "2", "max": "8" } },
+      { "id": "lc", "type": "color.lerp", "x": 1400, "y": 900, "inputs": { "b": "#0040FF", "t": "0.25" } },
+      { "id": "gtint", "type": "var.get", "x": 1240, "y": 900, "props": { "name": "tint" } },
+      { "id": "pc", "type": "debug.print", "x": 1200, "y": 350 },
+      { "id": "pcl", "type": "debug.print", "x": 1400, "y": 350 }
+    ],
+    "links": [
+      { "from": "r", "fromPin": "then", "to": "fl", "toPin": "exec" },
+      { "from": "fl", "fromPin": "body", "to": "cf", "toPin": "exec" },
+      { "from": "cf", "fromPin": "then", "to": "p", "toPin": "exec" },
+      { "from": "fl", "fromPin": "index", "to": "cf", "toPin": "n" },
+      { "from": "cf", "fromPin": "r", "to": "p", "toPin": "value" },
+      { "from": "fl", "fromPin": "completed", "to": "cp", "toPin": "exec" },
+      { "from": "cp", "fromPin": "then", "to": "pp", "toPin": "exec" },
+      { "from": "pp", "fromPin": "then", "to": "ps", "toPin": "exec" },
+      { "from": "cp", "fromPin": "v", "to": "pp", "toPin": "value" },
+      { "from": "cp", "fromPin": "s", "to": "ps", "toPin": "value" },
+
+      { "from": "u", "fromPin": "then", "to": "sx", "toPin": "exec" },
+      { "from": "sx", "fromPin": "then", "to": "pr", "toPin": "exec" },
+      { "from": "pr", "fromPin": "then", "to": "mv", "toPin": "exec" },
+      { "from": "mv", "fromPin": "then", "to": "rot", "toPin": "exec" },
+      { "from": "rot", "fromPin": "then", "to": "psel", "toPin": "exec" },
+      { "from": "psel", "fromPin": "then", "to": "pc", "toPin": "exec" },
+      { "from": "pc", "fromPin": "then", "to": "pcl", "toPin": "exec" },
+      { "from": "rnd", "fromPin": "result", "to": "sx", "toPin": "value" },
+      { "from": "ri", "fromPin": "result", "to": "pr", "toPin": "value" },
+      { "from": "tt", "fromPin": "seconds", "to": "sn", "toPin": "x" },
+      { "from": "sn", "fromPin": "result", "to": "vl", "toPin": "t" },
+      { "from": "vl", "fromPin": "result", "to": "mv", "toPin": "position" },
+      { "from": "sx", "fromPin": "value", "to": "mk", "toPin": "x" },
+      { "from": "mk", "fromPin": "result", "to": "nz", "toPin": "v" },
+      { "from": "nz", "fromPin": "result", "to": "ang", "toPin": "v" },
+      { "from": "ang", "fromPin": "result", "to": "rot", "toPin": "rotation" },
+      { "from": "sx", "fromPin": "value", "to": "gt5", "toPin": "a" },
+      { "from": "gt5", "fromPin": "result", "to": "and", "toPin": "a" },
+      { "from": "nt", "fromPin": "result", "to": "and", "toPin": "b" },
+      { "from": "and", "fromPin": "result", "to": "sel", "toPin": "cond" },
+      { "from": "sel", "fromPin": "result", "to": "psel", "toPin": "value" },
+      { "from": "gx", "fromPin": "value", "to": "cl", "toPin": "value" },
+      { "from": "cl", "fromPin": "result", "to": "pc", "toPin": "value" },
+      { "from": "gtint", "fromPin": "value", "to": "lc", "toPin": "a" },
+      { "from": "lc", "fromPin": "result", "to": "pcl", "toPin": "value" }
+    ]
+  },
+  "functions": [
+    {
+      "name": "Fib",
+      "inputs": [ { "name": "n", "type": "int" } ],
+      "outputs": [ { "name": "r", "type": "int" } ],
+      "graph": {
+        "nodes": [
+          { "id": "en", "type": "function.entry", "x": 0, "y": 0 },
+          { "id": "lt", "type": "math.compare", "x": 0, "y": 150, "props": { "op": "lt", "type": "int" }, "inputs": { "b": "2" } },
+          { "id": "br", "type": "flow.branch", "x": 200, "y": 0 },
+          { "id": "ret_a", "type": "function.return", "x": 400, "y": 0 },
+          { "id": "sub1", "type": "math.sub", "x": 200, "y": 250, "props": { "type": "int" }, "inputs": { "b": "1" } },
+          { "id": "c1", "type": "function.call", "x": 400, "y": 120, "props": { "function": "Fib" } },
+          { "id": "sub2", "type": "math.sub", "x": 400, "y": 300, "props": { "type": "int" }, "inputs": { "b": "2" } },
+          { "id": "c2", "type": "function.call", "x": 600, "y": 120, "props": { "function": "Fib" } },
+          { "id": "sum", "type": "math.add", "x": 800, "y": 250, "props": { "type": "int" } },
+          { "id": "ret_b", "type": "function.return", "x": 800, "y": 120 }
+        ],
+        "links": [
+          { "from": "en", "fromPin": "then", "to": "br", "toPin": "exec" },
+          { "from": "br", "fromPin": "true", "to": "ret_a", "toPin": "exec" },
+          { "from": "br", "fromPin": "false", "to": "c1", "toPin": "exec" },
+          { "from": "c1", "fromPin": "then", "to": "c2", "toPin": "exec" },
+          { "from": "c2", "fromPin": "then", "to": "ret_b", "toPin": "exec" },
+          { "from": "en", "fromPin": "n", "to": "lt", "toPin": "a" },
+          { "from": "lt", "fromPin": "result", "to": "br", "toPin": "cond" },
+          { "from": "en", "fromPin": "n", "to": "ret_a", "toPin": "r" },
+          { "from": "en", "fromPin": "n", "to": "sub1", "toPin": "a" },
+          { "from": "sub1", "fromPin": "result", "to": "c1", "toPin": "n" },
+          { "from": "en", "fromPin": "n", "to": "sub2", "toPin": "a" },
+          { "from": "sub2", "fromPin": "result", "to": "c2", "toPin": "n" },
+          { "from": "c1", "fromPin": "r", "to": "sum", "toPin": "a" },
+          { "from": "c2", "fromPin": "r", "to": "sum", "toPin": "b" },
+          { "from": "sum", "fromPin": "result", "to": "ret_b", "toPin": "r" }
+        ]
+      }
+    },
+    {
+      "name": "Polar",
+      "inputs": [ { "name": "angle", "type": "float" }, { "name": "len", "type": "float" } ],
+      "outputs": [ { "name": "v", "type": "vector2" }, { "name": "s", "type": "string" } ],
+      "graph": {
+        "nodes": [
+          { "id": "en", "type": "function.entry", "x": 0, "y": 0 },
+          { "id": "fa", "type": "vec.from_angle", "x": 200, "y": 150 },
+          { "id": "cat", "type": "string.concat", "x": 400, "y": 150, "inputs": { "a": "v=" } },
+          { "id": "ret", "type": "function.return", "x": 600, "y": 0 }
+        ],
+        "links": [
+          { "from": "en", "fromPin": "then", "to": "ret", "toPin": "exec" },
+          { "from": "en", "fromPin": "angle", "to": "fa", "toPin": "angle" },
+          { "from": "en", "fromPin": "len", "to": "fa", "toPin": "length" },
+          { "from": "fa", "fromPin": "result", "to": "ret", "toPin": "v" },
+          { "from": "fa", "fromPin": "result", "to": "cat", "toPin": "b" },
+          { "from": "cat", "fromPin": "result", "to": "ret", "toPin": "s" }
+        ]
+      }
+    }
+  ]
+}

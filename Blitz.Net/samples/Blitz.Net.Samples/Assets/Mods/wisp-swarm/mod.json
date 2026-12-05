@@ -1,0 +1,14 @@
+{
+  "id": "wisp-swarm",
+  "name": "Wisp Swarm",
+  "version": "0.3.1",
+  "authors": ["Gravicode Studios"],
+  "description": "Wisps that orbit the hero, driven by a sandboxed visual script.",
+  "game": "modding-demo",
+  "engine": ">=0.1.0",
+  "loadAfter": ["elite-goblins"],
+  "permissions": ["scene.spawn"],
+  "entryPoints": { "scripts": ["scripts/wisps.bvs.json"] },
+  "content": ["content"],
+  "tags": ["script", "enemy"]
+}

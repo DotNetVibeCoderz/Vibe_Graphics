@@ -117,6 +117,41 @@ interp.Update(dt); interp.TrySample(out var drawPos);                       // e
 - **Handshake.** The client sends a random 64-bit salt and resends it every 0.2 s. The server replies with an accept
   that carries the client id, or a deny when the server is full. A disconnect packet must carry the salt.
 
+## Encryption (opt-in)
+
+Set `NetConfig.Security` on **both** the server and the client to encrypt and authenticate every connection.
+
+```csharp
+// Offline, once: create the server identity and ship its public key with the game client.
+using var identity = NetSecurity.CreateIdentity();               // ECDSA P-256
+File.WriteAllBytes("server.key", identity.ExportPkcs8PrivateKey());
+byte[] pin = NetSecurity.ExportPublicKey(identity);              // SubjectPublicKeyInfo
+
+var server = new NetServer(new UdpTransport(7777),
+    new NetConfig { Security = new NetSecurity { ServerIdentity = NetSecurity.ImportIdentity(File.ReadAllBytes("server.key")) } });
+var client = new NetClient(new UdpTransport(),
+    new NetConfig { Security = new NetSecurity { PinnedServerKey = pin } });
+client.Disconnected += r => { if (r == DisconnectReason.HandshakeFailed) ShowError("Server identity mismatch"); };
+// connection.IsEncrypted, connection.PacketsRejected, host.SecurityStats (sealed/opened/rejected/replayed/handshakes failed)
+```
+
+- **Handshake.** The connect request carries the client's ephemeral ECDH P-256 public key and the accept carries
+  the server's. Both sides compute the shared secret and run HKDF-SHA256 over it, salted with a SHA-256 hash of the
+  transcript (protocol id, salt and both public keys). This yields two AES-256-GCM keys, one per direction.
+- **Server identity.** With `ServerIdentity`, the server signs the transcript hash with ECDSA. A client with
+  `PinnedServerKey` verifies the signature and aborts with `DisconnectReason.HandshakeFailed` if it is missing or
+  wrong, so a man-in-the-middle is detected. Without a pin, traffic is encrypted but the server is not authenticated.
+- **Packets.** Data and disconnect packets are sealed as `[3-byte header][64-bit counter][ciphertext][16-byte tag]`.
+  The nonce is `direction ‖ counter`, and the header and counter are authenticated as associated data. A 1024-packet
+  sliding window rejects replays. Packets that fail authentication are dropped and counted, and a forged plaintext
+  disconnect is ignored.
+- **Cost.** 24 bytes per packet, so `MaxMessageSize` shrinks by 24. Sealing and opening use span-based `AesGcm`
+  with preallocated buffers and stackalloc'd nonces, and a test asserts zero allocations once warm. The handshake
+  allocates once per connection.
+- **Both ends must agree.** A plain client cannot join a secure server, and a secure client refuses a plain server;
+  both fail with `HandshakeFailed`. `NetSecurity.IsSupported` is false where AES-GCM is unavailable, such as the
+  browser.
+
 ## API overview
 
 | Type | Purpose |
@@ -131,7 +166,8 @@ interp.Update(dt); interp.TrySample(out var drawPos);                       // e
 | `RollbackOptions` | PlayerCount, LocalPlayer, InputDelay, MaxPredictionFrames, MaxInputsPerPacket, ChecksumInterval, PeerTimeoutTicks |
 | `SyncTestSession<TInput>` | `Tick(inputs)`, `DesyncDetected`, `FirstDesyncFrame`, event `Desync` |
 | `NetServer` / `NetClient` / `NetConnection` | `Update(now)`, `Send(msg, NetDelivery)`, `Broadcast`, `Connect`, `Disconnect`; events `ClientConnected`, `ClientDisconnected`, `Connected`, `Disconnected`, `MessageReceived`; `Rtt`, `PendingReliable`, `ReliableResends` |
-| `NetConfig` | ProtocolId, TimeoutSeconds, KeepAliveInterval, ConnectRetryInterval, ConnectTimeoutSeconds, MaxClients |
+| `NetConfig` | ProtocolId, TimeoutSeconds, KeepAliveInterval, ConnectRetryInterval, ConnectTimeoutSeconds, MaxClients, Security |
+| `NetSecurity`, `NetSecurityStats` | `ServerIdentity`, `PinnedServerKey`, `CreateIdentity`, `ExportPublicKey`, `ImportIdentity`, `IsSupported`; `NetHost.SecurityStats`, `NetConnection.IsEncrypted`/`PacketsRejected` |
 | `DedicatedServerHost` | `Step(now)`, `Run(token)`, `RunConsole()`, event `Tick` |
 | `HistoryBuffer<T>`, `HistoryBuffer` | `Add(time, value)`, `TrySample(time)`, `TrimBefore`, factories `ForVector2`/`ForFloat`/`ForAngle` |
 | `LagCompensator` | `Record`, `TryGetPosition`, `Rewind`, `CheckHit`, `Raycast`, `ComputeViewTime` |
@@ -155,13 +191,14 @@ interp.Update(dt); interp.TrySample(out var drawPos);                       // e
 - Rollback is pure peer-to-peer with exactly one local player per peer. There are no spectators, and no shared
   agreement to disconnect a peer: `PeerTimedOut` only notifies you. All peers must use identical
   `RollbackOptions`. Inputs travel raw, without delta compression.
-- The client/server layer has no encryption or authentication: the salt only stops casual spoofing. It provides one
+- Without `NetConfig.Security`, the client/server layer has no encryption or authentication, and the salt only stops
+  casual spoofing. Encryption does not authenticate *players*: identify them in your own login message. The layer provides one
   reliable-ordered channel plus unreliable messages. There is no fragmentation, so a single message must fit in one
   packet (`MaxMessageSize`, about 1176 bytes).
 - Host classes are single-threaded: call `Update` from one thread. `LoopbackNetwork` is not thread-safe.
 - Lag compensation rewinds positions only, with circles for hit tests. Game-specific hitboxes need your own
   `HistoryBuffer<T>`.
-- There is no NAT punch-through, relay or matchmaking.
+- NAT punch-through, relay, lobbies and matchmaking live in `Blitz.Net.Online` (see [online.md](online.md)).
 
 ---
 

@@ -1,0 +1,54 @@
+{
+  "name": "owlbot",
+  "imagePath": "owlbot_tex.png",
+  "width": 64,
+  "height": 128,
+  "SubTexture": [
+    {
+      "name": "body",
+      "x": 0,
+      "y": 0,
+      "width": 40,
+      "height": 40,
+      "frameX": -6,
+      "frameY": -4,
+      "frameWidth": 52,
+      "frameHeight": 48
+    },
+    {
+      "name": "eyes",
+      "x": 32,
+      "y": 42,
+      "width": 30,
+      "height": 14
+    },
+    {
+      "name": "eyes-closed",
+      "x": 32,
+      "y": 58,
+      "width": 30,
+      "height": 14
+    },
+    {
+      "name": "wing",
+      "x": 0,
+      "y": 42,
+      "width": 30,
+      "height": 18
+    },
+    {
+      "name": "foot",
+      "x": 0,
+      "y": 62,
+      "width": 12,
+      "height": 8
+    },
+    {
+      "name": "antenna",
+      "x": 42,
+      "y": 0,
+      "width": 8,
+      "height": 20
+    }
+  ]
+}

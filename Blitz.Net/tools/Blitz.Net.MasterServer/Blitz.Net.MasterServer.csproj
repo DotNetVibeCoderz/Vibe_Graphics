@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Blitz.Net.MasterServer</RootNamespace>
+    <AssemblyName>blitz-master</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Publish with: dotnet publish -c Release -r win-x64 -p:PublishAot=true (or linux-x64 inside the Dockerfile). -->
+    <StripSymbols>true</StripSymbols>
+    <Description>Blitz.Net master server: rendezvous, NAT punch-through introductions, relay fallback, lobbies and Elo quick-match. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Blitz.Net.Online\Blitz.Net.Online.csproj" />
+  </ItemGroup>
+
+</Project>

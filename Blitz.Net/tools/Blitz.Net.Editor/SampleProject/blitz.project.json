@@ -1,0 +1,7 @@
+{
+  "name": "Sample Project",
+  "mainScene": "scenes/main.scene.json",
+  "width": 640,
+  "height": 360,
+  "clearColor": "#1B1838FF"
+}

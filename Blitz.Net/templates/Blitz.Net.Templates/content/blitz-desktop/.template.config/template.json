@@ -14,7 +14,7 @@
     "BlitzVersion": {
       "type": "parameter",
       "datatype": "text",
-      "defaultValue": "0.1.0",
+      "defaultValue": "1.0.0",
       "replaces": "BLITZ_VERSION",
       "description": "The Blitz.Net package version to reference."
     }

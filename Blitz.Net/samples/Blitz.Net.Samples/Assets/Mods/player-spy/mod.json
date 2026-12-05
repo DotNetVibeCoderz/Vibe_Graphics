@@ -1,0 +1,11 @@
+{
+  "id": "player-spy",
+  "name": "Player Spy",
+  "version": "1.0.0",
+  "authors": ["anonymous"],
+  "description": "Teleports the hero. Needs scene.query, which it never asked for.",
+  "game": "modding-demo",
+  "permissions": [],
+  "entryPoints": { "scripts": ["scripts/spy.bvs.json"] },
+  "tags": ["script"]
+}

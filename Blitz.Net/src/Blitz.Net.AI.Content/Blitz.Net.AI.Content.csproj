@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Blitz.Net.AI.Content</RootNamespace>
+    <PackageId>Blitz.Net.AI.Content</PackageId>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Blitz.Net AI asset generation: image generators (OpenAI images, Azure OpenAI image deployments and a deterministic offline procedural generator), a post-processing pipeline (background removal, auto-crop, pixel-art downscaling, median-cut / k-means palettes, outlines, seamless tiles, sprite-sheet slicing and atlas packing), and high-level sprite, Blob47 / Edges16 tileset and animated sprite-sheet generation. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);ai;image-generation;pixel-art;sprites;tileset;procedural</PackageTags>
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Blitz.Net\Blitz.Net.csproj" />
+    <ProjectReference Include="..\Blitz.Net.AI\Blitz.Net.AI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Blitz.Net.AI.Content.Tests" />
+  </ItemGroup>
+
+</Project>

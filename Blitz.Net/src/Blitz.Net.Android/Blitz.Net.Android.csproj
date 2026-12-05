@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Android host for Blitz.Net (Avalonia.Android). Needs the .NET Android workload: `dotnet workload install android`.
+    Machines without it (for example the Windows CI job that builds Blitz.Net.slnx) build an empty net10.0 placeholder
+    instead, so the solution still builds; pass -p:BlitzMobile=true to force the real build and get a clear error.
+  -->
+  <PropertyGroup>
+    <!-- XA0141: libSkiaSharp.so (from Avalonia) lacks 16 KB page alignment upstream. -->
+    <NoWarn>$(NoWarn);XA0141</NoWarn>
+    <BlitzMobile Condition="'$(BlitzMobile)' == '' and (Exists('$(NetCoreRoot)packs/Microsoft.Android.Sdk.Windows') or Exists('$(NetCoreRoot)packs/Microsoft.Android.Sdk.Linux') or Exists('$(NetCoreRoot)packs/Microsoft.Android.Sdk.Darwin'))">true</BlitzMobile>
+    <TargetFramework Condition="'$(BlitzMobile)' == 'true'">net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion Condition="'$(BlitzMobile)' == 'true'">26</SupportedOSPlatformVersion>
+    <RootNamespace>Blitz.Net.Android</RootNamespace>
+    <PackageId>Blitz.Net.Android</PackageId>
+    <IsPackable Condition="'$(BlitzMobile)' != 'true'">false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Android host for Blitz.Net on Avalonia.Android: a BlitzActivity base (immersive full screen, screen kept awake, pause on background), MobileGameView (safe area, density, orientation, touch-controls overlay) and a low-latency float AudioTrack output for the Blitz.Net mixer. Made by Gravicode Studios, led by Kang Fadhil.</Description>
+    <PackageTags>$(PackageTags);mobile;android;touch</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BlitzMobile)' != 'true'">
+    <Compile Remove="**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(BlitzMobile)' == 'true'">
+    <Compile Include="..\Blitz.Net.Mobile\Hosting\*.cs" Link="Hosting\%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia.Android" Version="11.3.22" />
+    <ProjectReference Include="..\Blitz.Net.Avalonia\Blitz.Net.Avalonia.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Mobile\Blitz.Net.Mobile.csproj" />
+    <ProjectReference Include="..\Blitz.Net.Audio\Blitz.Net.Audio.csproj" />
+  </ItemGroup>
+
+</Project>

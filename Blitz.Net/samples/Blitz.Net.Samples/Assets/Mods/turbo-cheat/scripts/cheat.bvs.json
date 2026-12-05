@@ -1,0 +1,129 @@
+{
+  "format": "blitz.visualscript",
+  "version": 1,
+  "name": "TurboGold",
+  "seed": 1,
+  "variables": [
+    {
+      "name": "gold",
+      "type": "int",
+      "value": "0"
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "event.ready",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "n2",
+        "type": "debug.print",
+        "x": 200,
+        "y": 0,
+        "inputs": {
+          "value": "Turbo Gold v6.6.6 injected: infinite gold!"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "event.timer",
+        "x": 0,
+        "y": 120,
+        "props": {
+          "interval": "1.2",
+          "repeat": "false"
+        }
+      },
+      {
+        "id": "n4",
+        "type": "flow.while",
+        "x": 200,
+        "y": 120,
+        "props": {
+          "max": "1000000000"
+        },
+        "inputs": {
+          "cond": "true"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "var.get",
+        "x": 200,
+        "y": 240,
+        "props": {
+          "name": "gold"
+        }
+      },
+      {
+        "id": "n6",
+        "type": "math.add",
+        "x": 400,
+        "y": 240,
+        "props": {
+          "type": "int"
+        },
+        "inputs": {
+          "b": "1000"
+        }
+      },
+      {
+        "id": "n7",
+        "type": "var.set",
+        "x": 400,
+        "y": 120,
+        "props": {
+          "name": "gold"
+        }
+      }
+    ],
+    "links": [
+      {
+        "from": "n1",
+        "fromPin": "then",
+        "to": "n2",
+        "toPin": "exec"
+      },
+      {
+        "from": "n3",
+        "fromPin": "then",
+        "to": "n4",
+        "toPin": "exec"
+      },
+      {
+        "from": "n4",
+        "fromPin": "body",
+        "to": "n7",
+        "toPin": "exec"
+      },
+      {
+        "from": "n5",
+        "fromPin": "value",
+        "to": "n6",
+        "toPin": "a"
+      },
+      {
+        "from": "n6",
+        "fromPin": "result",
+        "to": "n7",
+        "toPin": "value"
+      }
+    ],
+    "comments": [
+      {
+        "id": "c1",
+        "text": "while (true) gold \u002B= 1000: the per-event instruction budget disables the mod.",
+        "x": 0,
+        "y": -60,
+        "w": 520,
+        "h": 36,
+        "color": "#FF6B81"
+      }
+    ],
+    "groups": []
+  },
+  "functions": []
+}

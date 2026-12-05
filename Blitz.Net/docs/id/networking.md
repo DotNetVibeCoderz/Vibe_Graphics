@@ -120,6 +120,43 @@ interp.Update(dt); interp.TrySample(out var posisiGambar);                  // s
 - **Handshake.** Client mengirim *salt* acak 64-bit dan mengirimnya ulang setiap 0,2 detik. Server membalas dengan
   accept yang membawa id client, atau deny kalau server penuh. Paket disconnect wajib membawa salt tersebut.
 
+## Enkripsi (opsional)
+
+Isi `NetConfig.Security` di server **dan** client untuk mengenkripsi serta mengautentikasi setiap koneksi.
+
+```csharp
+// Sekali saja, secara offline: buat identitas server lalu sertakan kunci publiknya di client game.
+using var identity = NetSecurity.CreateIdentity();               // ECDSA P-256
+File.WriteAllBytes("server.key", identity.ExportPkcs8PrivateKey());
+byte[] pin = NetSecurity.ExportPublicKey(identity);              // SubjectPublicKeyInfo
+
+var server = new NetServer(new UdpTransport(7777),
+    new NetConfig { Security = new NetSecurity { ServerIdentity = NetSecurity.ImportIdentity(File.ReadAllBytes("server.key")) } });
+var client = new NetClient(new UdpTransport(),
+    new NetConfig { Security = new NetSecurity { PinnedServerKey = pin } });
+client.Disconnected += r => { if (r == DisconnectReason.HandshakeFailed) ShowError("Identitas server tidak cocok"); };
+// connection.IsEncrypted, connection.PacketsRejected, host.SecurityStats
+```
+
+- **Handshake.** Connect request membawa kunci publik ECDH P-256 sementara (ephemeral) milik client, dan accept
+  membawa milik server. Kedua sisi menghitung shared secret lalu menjalankan HKDF-SHA256 dengan salt berupa hash
+  SHA-256 dari transkrip (protocol id, salt, dan kedua kunci publik). Hasilnya dua kunci AES-256-GCM, satu untuk tiap
+  arah.
+- **Identitas server.** Dengan `ServerIdentity`, server menandatangani hash transkrip memakai ECDSA. Client yang
+  memasang `PinnedServerKey` memverifikasi tanda tangan itu. Kalau tanda tangannya tidak ada atau salah, koneksi
+  dibatalkan dengan `DisconnectReason.HandshakeFailed`, sehingga serangan man-in-the-middle ketahuan. Tanpa pin, lalu
+  lintas tetap terenkripsi tetapi identitas server tidak terverifikasi.
+- **Paket.** Paket data dan disconnect dibungkus menjadi `[header 3 byte][counter 64-bit][ciphertext][tag 16 byte]`.
+  Nonce-nya adalah `arah ‖ counter`, dan header serta counter ikut diautentikasi sebagai associated data. Jendela
+  geser 1024 paket menolak paket ulangan (replay). Paket yang gagal autentikasi dibuang dan dihitung, dan paket
+  disconnect palsu tanpa enkripsi diabaikan.
+- **Biaya.** Tambahan 24 byte per paket, jadi `MaxMessageSize` berkurang 24. Proses seal dan open memakai `AesGcm`
+  berbasis span dengan buffer yang sudah dialokasikan di awal dan nonce di stack. Ada tes yang memastikan nol alokasi
+  setelah pemanasan. Handshake hanya melakukan alokasi sekali per koneksi.
+- **Kedua sisi harus sepakat.** Client biasa tidak bisa masuk ke server aman, dan client aman menolak server biasa.
+  Keduanya gagal dengan `HandshakeFailed`. `NetSecurity.IsSupported` bernilai false di platform tanpa AES-GCM,
+  misalnya browser.
+
 ## Ringkasan API
 
 | Tipe | Kegunaan |
@@ -134,7 +171,8 @@ interp.Update(dt); interp.TrySample(out var posisiGambar);                  // s
 | `RollbackOptions` | PlayerCount, LocalPlayer, InputDelay, MaxPredictionFrames, MaxInputsPerPacket, ChecksumInterval, PeerTimeoutTicks |
 | `SyncTestSession<TInput>` | `Tick(inputs)`, `DesyncDetected`, `FirstDesyncFrame`, event `Desync` |
 | `NetServer` / `NetClient` / `NetConnection` | `Update(now)`, `Send(msg, NetDelivery)`, `Broadcast`, `Connect`, `Disconnect`; event `ClientConnected`, `ClientDisconnected`, `Connected`, `Disconnected`, `MessageReceived`; `Rtt`, `PendingReliable`, `ReliableResends` |
-| `NetConfig` | ProtocolId, TimeoutSeconds, KeepAliveInterval, ConnectRetryInterval, ConnectTimeoutSeconds, MaxClients |
+| `NetConfig` | ProtocolId, TimeoutSeconds, KeepAliveInterval, ConnectRetryInterval, ConnectTimeoutSeconds, MaxClients, Security |
+| `NetSecurity`, `NetSecurityStats` | `ServerIdentity`, `PinnedServerKey`, `CreateIdentity`, `ExportPublicKey`, `ImportIdentity`, `IsSupported`; `NetHost.SecurityStats`, `NetConnection.IsEncrypted`/`PacketsRejected` |
 | `DedicatedServerHost` | `Step(now)`, `Run(token)`, `RunConsole()`, event `Tick` |
 | `HistoryBuffer<T>`, `HistoryBuffer` | `Add(time, value)`, `TrySample(time)`, `TrimBefore`, factory `ForVector2`/`ForFloat`/`ForAngle` |
 | `LagCompensator` | `Record`, `TryGetPosition`, `Rewind`, `CheckHit`, `Raycast`, `ComputeViewTime` |
@@ -159,13 +197,14 @@ interp.Update(dt); interp.TrySample(out var posisiGambar);                  // s
 - Rollback-nya murni peer-to-peer dengan tepat satu pemain lokal per peer. Belum ada penonton, dan belum ada
   kesepakatan bersama untuk memutus peer: `PeerTimedOut` hanya memberi notifikasi. Semua peer harus memakai
   `RollbackOptions` yang sama persis. Input dikirim apa adanya, tanpa kompresi delta.
-- Lapisan client/server belum punya enkripsi atau autentikasi: salt hanya mencegah spoofing yang asal-asalan.
+- Tanpa `NetConfig.Security`, lapisan client/server tidak punya enkripsi atau autentikasi, dan salt hanya mencegah
+  spoofing yang asal-asalan. Enkripsi tidak mengautentikasi *pemain*: identifikasi mereka lewat pesan login Anda sendiri.
   Lapisan ini menyediakan satu channel reliable-ordered ditambah pesan unreliable. Belum ada fragmentasi, jadi satu
   pesan harus muat dalam satu paket (`MaxMessageSize`, sekitar 1176 byte).
 - Kelas host berjalan di satu thread: panggil `Update` dari satu thread saja. `LoopbackNetwork` tidak thread-safe.
 - Lag compensation hanya memundurkan posisi, dengan uji tabrakan berbentuk lingkaran. Hitbox khusus game perlu
   `HistoryBuffer<T>` sendiri.
-- Belum ada NAT punch-through, relay, atau matchmaking.
+- NAT punch-through, relay, lobby, dan matchmaking ada di `Blitz.Net.Online` (lihat [online.md](online.md)).
 
 ---
 

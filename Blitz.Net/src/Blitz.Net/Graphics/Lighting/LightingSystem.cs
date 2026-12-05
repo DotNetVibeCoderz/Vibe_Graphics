@@ -32,6 +32,64 @@ public sealed class LightingSystem
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// Optional renderer for the light map (for example the GPU lighting of Blitz.Net.Gpu). When it returns
+    /// false, or is null, the CPU path below lights the target.
+    /// </summary>
+    public ILightingBackend? Backend { get; set; }
+
+    /// <summary>Ambient plus all enabled directional lights, as linear multipliers (1 = unchanged).</summary>
+    public Vector3 ResolveAmbient()
+    {
+        float ar = Ambient.R / 255f * AmbientIntensity, ag = Ambient.G / 255f * AmbientIntensity, ab = Ambient.B / 255f * AmbientIntensity;
+        foreach (var l in Lights)
+            if (l is DirectionalLight2D { Enabled: true } d)
+            {
+                ar += d.Color.R / 255f * d.Intensity; ag += d.Color.G / 255f * d.Intensity; ab += d.Color.B / 255f * d.Intensity;
+            }
+        return new Vector3(ar, ag, ab);
+    }
+
+    /// <summary>
+    /// Resolves the visible point and spot lights exactly as <see cref="Apply"/> sees them (screen position and
+    /// radius, flicker applied), so another renderer draws the same light map. Writes up to
+    /// <paramref name="destination"/>.Length lights and returns how many there are in total (allocation-free).
+    /// </summary>
+    public int GatherLights(Camera2D camera, Span<ResolvedLight> destination)
+    {
+        Matrix3x2 view = camera.GetViewMatrix();
+        float zoom = camera.Zoom;
+        Rect visible = camera.VisibleBounds;
+        int n = 0;
+        foreach (var l in Lights)
+        {
+            if (!l.Enabled || l is DirectionalLight2D) continue;
+            float radius = l switch { PointLight2D p => p.Radius, SpotLight2D s => s.Radius, _ => 0 };
+            if (!Rect.FromCenter(l.Position, new Vector2(radius * 2)).Intersects(visible)) continue;
+            if (n < destination.Length)
+            {
+                float flicker = l is PointLight2D pl ? pl.FlickerValue : 1f;
+                var spot = l as SpotLight2D;
+                destination[n] = new ResolvedLight
+                {
+                    IsSpot = spot != null,
+                    WorldPosition = l.Position,
+                    WorldRadius = radius,
+                    ScreenPosition = Vector2.Transform(l.Position, view),
+                    ScreenRadius = radius * zoom,
+                    Color = new Vector3(l.Color.R / 255f, l.Color.G / 255f, l.Color.B / 255f) * (l.Intensity * flicker),
+                    Falloff = l is PointLight2D pf ? pf.Falloff : spot!.Falloff,
+                    Direction = spot?.Direction ?? 0f,
+                    HalfCone = spot != null ? spot.ConeAngle * 0.5f : 0f,
+                    EdgeSoftness = spot?.EdgeSoftness ?? 0f,
+                    CastsShadows = l.CastShadows && Occluders.Count > 0,
+                };
+            }
+            n++;
+        }
+        return n;
+    }
+
     private float[] _map = [];
     private int _mw, _mh;
     private float _time;
@@ -63,6 +121,7 @@ public sealed class LightingSystem
     public void Apply(Texture2D target, Camera2D camera)
     {
         if (!Enabled) return;
+        if (Backend is { } backend && backend.Apply(this, target, camera)) { target.MarkDirty(); return; }
         int ds = Math.Max(1, Downscale);
         int mw = (target.Width + ds - 1) / ds + 1, mh = (target.Height + ds - 1) / ds + 1;
         if (_map.Length != mw * mh * 3) _map = new float[mw * mh * 3];
@@ -215,4 +274,33 @@ public sealed class LightingSystem
         });
         target.MarkDirty();
     }
+}
+
+/// <summary>
+/// Renders a <see cref="LightingSystem"/>'s light map somewhere other than the CPU (see
+/// <see cref="LightingSystem.Backend"/>). Use <see cref="LightingSystem.ResolveAmbient"/>,
+/// <see cref="LightingSystem.GatherLights"/> and <see cref="LightingSystem.Occluders"/> to read the same data.
+/// </summary>
+public interface ILightingBackend
+{
+    /// <summary>Lights <paramref name="target"/> in place. Return false to let the CPU path do it.</summary>
+    bool Apply(LightingSystem lighting, Texture2D target, Camera2D camera);
+}
+
+/// <summary>A point or spot light resolved for one frame by <see cref="LightingSystem.GatherLights"/>.</summary>
+public struct ResolvedLight
+{
+    public bool IsSpot;
+    public bool CastsShadows;
+    public Vector2 WorldPosition;
+    public float WorldRadius;
+    public Vector2 ScreenPosition;
+    public float ScreenRadius;
+    /// <summary>Linear color with intensity and flicker applied.</summary>
+    public Vector3 Color;
+    public float Falloff;
+    /// <summary>Spot direction in world radians (the camera rotation is applied by the shader, as on the CPU).</summary>
+    public float Direction;
+    public float HalfCone;
+    public float EdgeSoftness;
 }
