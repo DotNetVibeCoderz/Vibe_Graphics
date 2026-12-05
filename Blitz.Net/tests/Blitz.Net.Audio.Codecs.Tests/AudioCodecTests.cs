@@ -91,7 +91,9 @@ public class AudioCodecTests
             int n = stream.Read(block, 512);
             if (stream.Underruns > 0 && threaded) { Thread.Sleep(1); }
             all.AddRange(block.AsSpan(0, n * 2).ToArray());
-            if (n < 512) break;
+            // A short read means either the end of the file or (threaded) a decoder that has not caught up yet
+            // on a slow machine; only the former ends the loop.
+            if (n < 512 && !stream.IsEnded) Thread.Sleep(1);
         }
         Assert.True(stream.IsEnded);
         // Underruns pad silence, so compare against the decoded length with some slack.
