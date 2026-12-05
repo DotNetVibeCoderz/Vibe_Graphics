@@ -51,7 +51,7 @@ public class TileStrokeTests
 
         doc.Undo.Push(new TileStrokeCommand(doc, map, changes));
         string after = Fixtures.Serialize(doc);
-        Assert.Equal(1, doc.Undo.History.Count);
+        Assert.Single(doc.Undo.History);
         doc.Undo.Undo();
         Assert.Equal(before, Fixtures.Serialize(doc));
         doc.Undo.Redo();

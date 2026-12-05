@@ -9,7 +9,7 @@ namespace Blitz.Net.Steam.Tests;
 public class SteamPlatformTests
 {
     [Fact]
-    public void TryInit_Without_Steam_Returns_Offline_Fallback()
+    public async Task TryInit_Without_Steam_Returns_Offline_Fallback()
     {
         using var steam = SteamPlatform.TryInit(480);
         if (steam.IsAvailable) return; // a developer machine with Steam + the SDK DLL: nothing to assert here
@@ -21,7 +21,7 @@ public class SteamPlatformTests
         Assert.False(steam.Stats.UnlockAchievement("ACH_WIN_ONE_GAME"));
         Assert.False(steam.Stats.StoreStats());
         Assert.Empty(steam.Workshop.GetSubscribedItems());
-        Assert.False(steam.Workshop.SubmitItemAsync(new WorkshopItemDraft { Title = "x" }).Result.Success);
+        Assert.False((await steam.Workshop.SubmitItemAsync(new WorkshopItemDraft { Title = "x" })).Success);
         Assert.False(steam.P2P.SendTo(1, [1, 2, 3], SteamSendFlags.Reliable, 0));
         using var t = new SteamRelayTransport(steam.P2P);
         t.Send(SteamRelayTransport.AddressOf(76561197960265729UL), [1]);

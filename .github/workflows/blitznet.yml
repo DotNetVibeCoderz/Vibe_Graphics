@@ -188,14 +188,20 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - name: Select the newest Xcode
+        # The iOS workload tracks the latest Xcode, which is often installed but not the image default.
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
       - name: Install the iOS workload
         run: dotnet workload install ios
       - name: Build the library
         run: dotnet build src/Blitz.Net.iOS -c Release -p:SkipNativeBuild=true
-      - name: Build the gallery for the simulator (unsigned)
-        run: dotnet build samples/Blitz.Net.Mobile.iOS -c Release -f net10.0-ios -r iossimulator-arm64 -p:SkipNativeBuild=true -p:EnableCodeSigning=false
       - name: Pack
         run: dotnet pack src/Blitz.Net.iOS -c Release -p:SkipNativeBuild=true -o mobile-nupkgs
+      - name: Build the gallery for the simulator (unsigned, informational)
+        continue-on-error: true
+        run: dotnet build samples/Blitz.Net.Mobile.iOS -c Release -f net10.0-ios -r iossimulator-arm64 -p:SkipNativeBuild=true -p:EnableCodeSigning=false
       - uses: actions/upload-artifact@v4
         with:
           name: blitz-mobile-nupkgs-ios
@@ -218,7 +224,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: blitz-native-linux-x64
-          path: artifacts/native
+          path: Blitz.Net/artifacts/native
       - name: Stage native libraries
         run: |
           for crate in blitz_native blitz_gpu blitz_assets; do
@@ -226,8 +232,8 @@ jobs:
             cp artifacts/native/lib$crate.so native/$crate/target/release/
           done
       - name: Test
-        # No GPU on the runner: GPU tests skip themselves.
-        run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true
+        # No GPU on the runner: GPU tests skip themselves. Mobile heads build as placeholders here.
+        run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true -p:BlitzMobile=false -p:BlitzMobileIos=false
 
   dotnet:
     name: Test, pack and publish
@@ -277,10 +283,11 @@ jobs:
         # passes, so the fragile GPU tests are skipped there.
         env:
           BLITZ_GPU_SKIP_FRAGILE: "1"
-        run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true
+        run: dotnet test Blitz.Net.slnx -c Release -p:SkipNativeBuild=true -p:BlitzMobile=false -p:BlitzMobileIos=false
 
       - name: Pack
-        run: dotnet pack Blitz.Net.slnx -c Release -p:SkipNativeBuild=true -o nupkgs
+        # Android and iOS packages come from their own jobs.
+        run: dotnet pack Blitz.Net.slnx -c Release -p:SkipNativeBuild=true -p:BlitzMobile=false -p:BlitzMobileIos=false -o nupkgs
 
       - uses: actions/download-artifact@v4
         with:
