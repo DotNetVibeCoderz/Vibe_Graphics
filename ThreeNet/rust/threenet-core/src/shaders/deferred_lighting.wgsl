@@ -6,7 +6,8 @@
 @group(1) @binding(2) var gbuffer_emissive: texture_2d<f32>;
 @group(1) @binding(3) var gbuffer_specular: texture_2d<f32>;
 @group(1) @binding(4) var gbuffer_extra: texture_2d<f32>;
-@group(1) @binding(5) var gbuffer_depth: texture_depth_2d;
+// Bound as unfilterable float, not texture_depth_2d: GLSL (the GLES backend) has no textureLoad from depth textures.
+@group(1) @binding(5) var gbuffer_depth: texture_2d<f32>;
 
 struct FullscreenVertex {
     @builtin(position) clip_position: vec4<f32>,
@@ -36,7 +37,7 @@ fn fs_lighting(input: FullscreenVertex) -> @location(0) vec4<f32> {
     let normal = textureLoad(gbuffer_normal, pixel, 0);
     let emissive = textureLoad(gbuffer_emissive, pixel, 0);
     let specular = textureLoad(gbuffer_specular, pixel, 0);
-    let depth = textureLoad(gbuffer_depth, pixel, 0);
+    let depth = textureLoad(gbuffer_depth, pixel, 0).r;
 
     // World position from the hardware depth.
     let ndc = vec4<f32>(input.uv.x * 2.0 - 1.0, 1.0 - input.uv.y * 2.0, depth, 1.0);

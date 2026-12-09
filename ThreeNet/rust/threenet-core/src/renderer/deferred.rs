@@ -52,7 +52,8 @@ impl Deferred {
             binding: GBUFFER_FORMATS.len() as u32,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
+                // Depth read with textureLoad as a plain float: works on every backend, GLES included.
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },

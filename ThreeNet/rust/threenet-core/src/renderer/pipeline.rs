@@ -214,6 +214,52 @@ pub enum PipelinePass {
 /// Formats of the five deferred G-buffer targets.
 pub const GBUFFER_FORMATS: [wgpu::TextureFormat; 5] = [wgpu::TextureFormat::Rgba16Float; 5];
 
+/// Shader feature switches baked into a scene pipeline's shader module
+/// (`TN_*` constants in `common.wgsl`). A cleared bit removes that code from
+/// the pipeline's shader, which is what keeps the scene shader small enough
+/// for mobile GPUs.
+///
+/// The switches are plain `const`s rewritten in the source rather than WGSL
+/// `override`s: naga's override pass rejects some valid shaders (custom
+/// effect shaders failed with `ExpressionAlreadyInScope`).
+pub mod features {
+    /// Clearcoat, sheen, anisotropy, iridescence and transmission.
+    pub const EXTENDED: u32 = 1 << 0;
+    /// Image based lighting from the environment map or the procedural sky.
+    pub const IBL: u32 = 1 << 1;
+    pub const DEBUG: u32 = 1 << 2;
+    pub const SHADOWS: u32 = 1 << 3;
+    pub const CLIP: u32 = 1 << 4;
+    pub const PROBE: u32 = 1 << 5;
+    pub const SSAO: u32 = 1 << 6;
+    /// The bits that depend on the frame rather than on the material.
+    pub const FRAME: u32 = IBL | DEBUG | SHADOWS | CLIP | PROBE | SSAO;
+
+    const SWITCHES: [(&str, u32); 7] = [
+        ("TN_EXTENDED", EXTENDED),
+        ("TN_IBL", IBL),
+        ("TN_DEBUG", DEBUG),
+        ("TN_SHADOWS", SHADOWS),
+        ("TN_CLIP", CLIP),
+        ("TN_PROBE", PROBE),
+        ("TN_SSAO", SSAO),
+    ];
+
+    /// Switches off, in composed shader source, every feature missing from
+    /// `mask`. `common.wgsl` declares each switch as `const TN_X: bool = true;`.
+    pub fn apply(source: &str, mask: u32) -> String {
+        let mut source = source.to_owned();
+        for (name, bit) in SWITCHES {
+            if mask & bit == 0 {
+                let on = format!("const {name}: bool = true;");
+                debug_assert!(source.contains(&on), "{name} missing from the shader prelude");
+                source = source.replacen(&on, &format!("const {name}: bool = false;"), 1);
+            }
+        }
+        source
+    }
+}
+
 /// Everything that forces a distinct pipeline object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PipelineKey {
@@ -232,6 +278,9 @@ pub struct PipelineKey {
     /// Draws many copies from one instance buffer. A different vertex buffer
     /// layout and a different entry point, so it needs its own pipeline.
     pub instanced: bool,
+    /// Shader features this pipeline keeps (`features::*`). The material bits
+    /// come from `for_material`; the frame bits are added per frame.
+    pub features: u32,
 }
 
 impl PipelineKey {
@@ -248,6 +297,15 @@ impl PipelineKey {
             _ => Blend::Opaque,
         };
         let shader_id = if shader.is_some() { material.shader.unwrap_or(0) } else { 0 };
+        // A custom surface hook can switch any extended lobe on by itself, so
+        // it always keeps them.
+        let extended = shader.is_some()
+            || material.clearcoat > 0.0
+            || material.sheen.max_element() > 0.0
+            || material.transmission > 0.0
+            || material.iridescence > 0.0
+            || material.anisotropy.abs() > 0.001
+            || material.anisotropy_rotation.abs() > 0.0001;
         Self {
             pass: PipelinePass::Forward,
             topology,
@@ -262,6 +320,7 @@ impl PipelineKey {
             shader: shader_id,
             shader_version: shader.map_or(0, CustomShader::version),
             instanced: false,
+            features: if extended { features::EXTENDED } else { 0 },
         }
     }
 
@@ -278,7 +337,7 @@ impl PipelineKey {
 #[derive(Debug)]
 pub struct PipelineCache {
     pipeline_layout: wgpu::PipelineLayout,
-    modules: HashMap<(u32, u32, PipelinePass), wgpu::ShaderModule>,
+    modules: HashMap<(u32, u32, PipelinePass, u32), wgpu::ShaderModule>,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     polygon_mode_line: bool,
 }
@@ -314,13 +373,13 @@ impl PipelineCache {
         key: PipelineKey,
         shader: Option<&CustomShader>,
     ) -> &wgpu::RenderPipeline {
-        let module_key = (key.shader, key.shader_version, key.pass);
+        let module_key = (key.shader, key.shader_version, key.pass, key.features);
         if !self.modules.contains_key(&module_key) {
             let pass = match key.pass {
                 PipelinePass::Forward => ShaderPass::Forward,
                 PipelinePass::GBuffer => ShaderPass::DeferredGBuffer,
             };
-            let source = compose(pass, shader.map(|s| s.hooks.as_str()));
+            let source = features::apply(&compose(pass, shader.map(|s| s.hooks.as_str())), key.features);
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(if key.shader == 0 {
                     "threenet.shader.scene"
@@ -331,7 +390,7 @@ impl PipelineCache {
             });
             // Old versions of an edited custom shader are dropped.
             self.modules
-                .retain(|(id, version, _), _| *id != key.shader || *version == key.shader_version);
+                .retain(|(id, version, _, _), _| *id != key.shader || *version == key.shader_version);
             self.pipelines
                 .retain(|k, _| k.shader != key.shader || k.shader_version == key.shader_version);
             self.modules.insert(module_key, module);

@@ -3,7 +3,39 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
-## 2026-11-13 - Volumetric clouds (0.12.2, not published)
+## 2026-12-09 - Mobile GPU performance (0.12.3)
+
+Found while porting Our Happy Home to Android, measured on a Huawei MatePad SE 11" (Kirin 710, Mali-G51 MP4,
+Android 10).
+
+- **GLES: depth textures.** The effects and deferred lighting passes sampled depth with `textureLoad` on a
+  depth texture, which naga cannot write as GLSL, so pipeline creation failed on the GL backend. Depth is now
+  bound as an unfilterable float texture and read with `textureLoad(...).r`.
+- **Feature specialization.** The material shader carried every feature (shadows, IBL, SSAO, clip planes,
+  probes, debug views, extended material terms) behind runtime branches, and the Mali paid for all of them.
+  Those features are now `TN_*` constants in `common.wgsl` that
+  `pipeline::features::apply` rewrites per pipeline, so each pipeline compiles only what it uses. (WGSL
+  `override`s were tried first, but naga's override pass rejected the simplex noise in the effect shaders
+  with `ExpressionAlreadyInScope`.)
+- **Per-object light lists.** Every fragment looped over every light in the scene. Each object now gets up to
+  16 lights (`ObjectLights::select`): directional, ambient and hemisphere lights always, local lights only
+  when their range reaches the object's bounds, strongest first. In the game each light still costs about
+  7 ms a frame on the Mali at 768 x 480, so hosts should keep local lights few.
+  Objects without finite bounds, and scenes with more than 256 lights, keep the full loop.
+- **Fewer per-frame allocations.** A material whose version changed rewrites its uniform and keeps its bind
+  group; GPU skinning reuses bind groups while geometry, matrices and target are unchanged; `read_pixels`
+  keeps its staging buffer between frames.
+- **`examples/gpu_bench.rs`**: renders a test scene at a given size and light count and prints frame times,
+  batched throughput and the mean colour (so an empty frame is obvious).
+- No ABI change: `ABI_VERSION` stays 35.
+
+Honest notes: the GL backend still renders all-zero frames on the Mali-G51 (also before this change), so
+Android should stay on Vulkan, and early GL timings taken during this work were of empty frames. Most
+before/after numbers here were measured while another app was loading the tablet's GPU, so they are left out; on that tablet a frame is still about 140 ms at 576 x 360 with a game scene,
+mostly the per-light shading. The uncommitted `ThreeNetView.cs` change in this checkout is still unrelated and
+not part of this release.
+
+## 2026-11-13 - Volumetric clouds (0.12.2)
 
 Asked for by Barudak Bogor, whose sky had only a painted cloud sheet and low-poly puffs.
 

@@ -932,10 +932,18 @@ impl ResourceCache {
         material: &Material,
     ) {
         let signature = self.texture_signature(material);
-        if let Some(existing) = self.materials.get(&id)
-            && existing.version == material.version()
+        if let Some(existing) = self.materials.get_mut(&id)
             && existing.texture_signature == signature
         {
+            if existing.version != material.version() {
+                // Only parameters changed (a colour, an emissive strength, a
+                // uv offset): rewrite the uniform and keep the bind group.
+                // Hosts animate materials every frame, and rebuilding the bind
+                // group each time churns descriptor pools for nothing.
+                let uniform = MaterialUniform::from(material);
+                queue.write_buffer(&existing.buffer, 0, bytemuck::bytes_of(&uniform));
+                existing.version = material.version();
+            }
             return;
         }
 

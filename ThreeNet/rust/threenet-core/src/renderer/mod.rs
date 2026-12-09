@@ -34,7 +34,7 @@ use crate::renderer::ssr::{Ssr, SsrSettings};
 use crate::light_probe::LightProbe;
 use crate::renderer::timing::GpuTimer;
 use crate::renderer::uniforms::{
-    FrameUniform, LightUniform, LightsUniform, MAX_LIGHTS, ObjectUniform,
+    FrameUniform, LightUniform, LightsUniform, MAX_LIGHTS, ObjectLights, ObjectUniform,
 };
 use crate::scene::{GeometryId, MaterialId, NodeId, Scene, TextureId};
 
@@ -385,6 +385,9 @@ struct DrawItem {
     render_order: i32,
     receive_shadow: bool,
     object_offset: u32,
+    /// World bounding sphere, for picking the lights that reach the item.
+    center: Vec3,
+    radius: f32,
 }
 
 /// A shadow caster that may or may not be visible to the camera.
@@ -450,6 +453,13 @@ pub struct Renderer {
     gpu_skinning: crate::renderer::skinning::GpuSkinning,
     ssr: Ssr,
     deferred: Deferred,
+    /// Reused by `read_pixels`.
+    readback: Option<wgpu::Buffer>,
+    /// This frame's light buffer contents, for per draw light lists.
+    frame_lights: Vec<LightUniform>,
+    /// Frame dependent shader features (`pipeline::features::FRAME` bits) of
+    /// the frame being drawn; scene pipelines are keyed on them.
+    frame_features: u32,
     sky: Sky,
     effects: Effects,
     /// View-projection of the previous frame, for motion blur.
@@ -646,6 +656,7 @@ impl Renderer {
         let ssr = Ssr::new(&device);
         let gpu_skinning = crate::renderer::skinning::GpuSkinning::new(&device);
         let deferred = Deferred::new(&device, &layouts);
+        let frame_features = crate::renderer::pipeline::features::FRAME;
         let sky = Sky::new(&device, &layouts);
         let effects = Effects::new(&device);
         let frame_bind_group = create_frame_bind_group(
@@ -708,6 +719,9 @@ impl Renderer {
             gpu_skinning,
             ssr,
             deferred,
+            readback: None,
+            frame_lights: Vec::new(),
+            frame_features,
             sky,
             effects,
             previous_view_projection: None,
@@ -1660,6 +1674,7 @@ impl Renderer {
                     1,
                     DrawFilter::DeferredOpaque,
                     self.config.wireframe,
+                    self.frame_features,
                 )
             };
 
@@ -1731,6 +1746,7 @@ impl Renderer {
                 1,
                 DrawFilter::DeferredForward,
                 self.config.wireframe,
+                self.frame_features,
             );
             counts.0 += late.0;
             counts.1 += late.1;
@@ -1817,6 +1833,7 @@ impl Renderer {
                 // the opaque result is copied aside in between.
                 if needs_scene_color { DrawFilter::ForwardOpaque } else { DrawFilter::All },
                 self.config.wireframe,
+                self.frame_features,
             );
             drop(pass);
 
@@ -1868,6 +1885,7 @@ impl Renderer {
                     self.samples,
                     DrawFilter::ForwardBlended,
                     self.config.wireframe,
+                    self.frame_features,
                 );
                 (opaque.0 + blended.0, opaque.1 + blended.1)
             }
@@ -2188,6 +2206,8 @@ impl Renderer {
                 render_order: material.render_order,
                 receive_shadow: binding.receive_shadow,
                 object_offset: 0,
+                center: bounds.center(),
+                radius: if bounds.is_empty() { f32::INFINITY } else { bounds.radius() },
             });
             if casts && let Some(caster) = self.caster_items.last_mut() {
                 // The unsorted index for now; remapped after sorting below.
@@ -2427,7 +2447,10 @@ impl Renderer {
         );
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
+        self.frame_features = frame.features(self.config.shadows);
 
+        self.frame_lights.clear();
+        self.frame_lights.extend_from_slice(lights);
         let mut buffer = LightsUniform::default();
         buffer.lights[..lights.len()].copy_from_slice(lights);
         self.queue
@@ -2462,7 +2485,8 @@ impl Renderer {
         self.object_data.clear();
         self.object_data.resize(stride * count as usize, 0);
         for (index, item) in self.draw_items.iter_mut().enumerate() {
-            let uniform = ObjectUniform::new(&item.world, item.receive_shadow);
+            let lights = ObjectLights::select(&self.frame_lights, item.center, item.radius);
+            let uniform = ObjectUniform::with_lights(&item.world, item.receive_shadow, lights);
             let offset = index * stride;
             self.object_data[offset..offset + size_of::<ObjectUniform>()]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
@@ -2507,12 +2531,20 @@ impl Renderer {
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded = unpadded.div_ceil(align) * align;
 
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("threenet.readback"),
-            size: (padded * height) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        // One readback buffer, kept and reused while the size stays the same.
+        // A host that reads every frame (ThreeNetView does) would otherwise
+        // allocate and free a frame's worth of mappable memory each time,
+        // which on mobile drivers costs more than the copy itself.
+        let size = (padded * height) as u64;
+        if self.readback.as_ref().is_none_or(|buffer| buffer.size() != size) {
+            self.readback = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("threenet.readback"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }));
+        }
+        let buffer = self.readback.clone().expect("readback buffer");
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -2615,6 +2647,7 @@ fn draw_scene_items(
     samples: u32,
     filter: DrawFilter,
     force_wireframe: bool,
+    frame_features: u32,
 ) -> (u32, u32) {
     let mut draw_calls = 0u32;
     let mut triangles = 0u32;
@@ -2647,6 +2680,7 @@ fn draw_scene_items(
         let mut key = PipelineKey::for_material(material, mesh.topology, samples, HDR_FORMAT, custom);
         key.wireframe |= force_wireframe;
         key.instanced = instances.is_some();
+        key.features |= frame_features;
         if filter == DrawFilter::DeferredOpaque {
             key = key.gbuffer();
         }

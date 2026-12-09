@@ -35,6 +35,17 @@ pub struct GpuSkinning {
     inputs: HashMap<(u64, GeometryId), SkinInputs>,
     /// One joint matrix buffer per skinned node, grown as skeletons need.
     matrices: HashMap<(u64, crate::scene::NodeId), wgpu::Buffer>,
+    /// The kernel's bind group per skinned node, kept until a buffer it binds
+    /// is replaced: building one per node per frame churns descriptor pools.
+    bind_groups: HashMap<(u64, crate::scene::NodeId), CachedBindGroup>,
+}
+
+struct CachedBindGroup {
+    geometry: GeometryId,
+    version: u32,
+    matrices: wgpu::Buffer,
+    target: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
 }
 
 impl std::fmt::Debug for GpuSkinning {
@@ -74,6 +85,7 @@ impl GpuSkinning {
             pipeline: None,
             inputs: HashMap::new(),
             matrices: HashMap::new(),
+            bind_groups: HashMap::new(),
         }
     }
 
@@ -222,33 +234,52 @@ impl GpuSkinning {
             let Some(joint_buffer) = self.matrices.get(&(scene, node)) else {
                 return false;
             };
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("threenet.bind_group.skinning"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: inputs.bind_pose.as_entire_binding(),
+            if let Some(cached) = self.bind_groups.get(&(scene, node))
+                && cached.geometry == geometry
+                && cached.version == inputs.version
+                && cached.matrices == *joint_buffer
+                && cached.target == *target
+            {
+                (inputs.vertex_count, cached.bind_group.clone())
+            } else {
+                let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("threenet.bind_group.skinning"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: inputs.bind_pose.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: inputs.joints.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: inputs.weights.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: joint_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: target.as_entire_binding(),
+                        },
+                    ],
+                });
+                self.bind_groups.insert(
+                    (scene, node),
+                    CachedBindGroup {
+                        geometry,
+                        version: inputs.version,
+                        matrices: joint_buffer.clone(),
+                        target: target.clone(),
+                        bind_group: bind_group.clone(),
                     },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: inputs.joints.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: inputs.weights.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: joint_buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: target.as_entire_binding(),
-                    },
-                ],
-            });
-            (inputs.vertex_count, bind_group)
+                );
+                (inputs.vertex_count, bind_group)
+            }
         };
 
         let pipeline = self.pipeline(device).clone();

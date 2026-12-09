@@ -121,6 +121,33 @@ impl FrameUniform {
             },
         }
     }
+
+    /// The frame dependent shader features this frame needs, read back from
+    /// the values the shaders branch on.
+    pub fn features(&self, shadows: bool) -> u32 {
+        use crate::renderer::pipeline::features::*;
+        let mut mask = 0;
+        // Environment map (misc.y) or procedural sky (sky_sun.w = 2).
+        if self.misc[1] > 0.5 || self.sky_sun[3] > 1.5 {
+            mask |= IBL;
+        }
+        if self.debug[0] > 0.5 {
+            mask |= DEBUG;
+        }
+        if shadows {
+            mask |= SHADOWS;
+        }
+        if self.clip_count[0] > 0.5 {
+            mask |= CLIP;
+        }
+        if self.light_probe[0][3] > 0.5 {
+            mask |= PROBE;
+        }
+        if self.screen[2] > 0.5 {
+            mask |= SSAO;
+        }
+        mask
+    }
 }
 
 #[repr(C)]
@@ -321,6 +348,92 @@ pub struct ObjectUniform {
     pub normal_matrix: [[f32; 4]; 4],
     /// `x` = receives shadows (0 or 1), `yzw` reserved.
     pub flags: [f32; 4],
+    /// Indices of the lights that reach the object, 8 bits each, four per
+    /// word (see [`ObjectLights`]).
+    pub lights: [u32; 4],
+    /// `x` = light count + 1, or 0 for every light; `yzw` reserved.
+    pub light_info: [u32; 4],
+}
+
+/// Most lights one object is shaded with; matches the 16 indices that fit in
+/// `ObjectUniform::lights`.
+pub const MAX_OBJECT_LIGHTS: usize = 16;
+
+/// The lights one draw is shaded with.
+///
+/// A forward pass that loops over every light in the scene for every pixel
+/// costs lights x pixels, which on a mobile GPU is most of the frame once a
+/// house has a lamp per room. Most of those lights cannot reach a given mesh
+/// (their range ends long before it), so each draw gets the list of lights
+/// whose range overlaps its bounding sphere. Lights without a range
+/// (directional, ambient, hemisphere, or a point light with range 0) reach
+/// everything and are always listed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjectLights {
+    pub packed: [u32; 4],
+    /// Count + 1; 0 = shade with every light.
+    pub info: u32,
+}
+
+impl ObjectLights {
+    /// Shade with every light in the buffer.
+    pub const ALL: Self = Self { packed: [0; 4], info: 0 };
+
+    /// Picks the lights that reach a sphere. Falls back to every light when
+    /// the bounds are unknown or the buffer has more lights than an index
+    /// can address; past `MAX_OBJECT_LIGHTS` reaching lights, the weakest
+    /// local ones at the sphere are dropped.
+    pub fn select(lights: &[LightUniform], center: Vec3, radius: f32) -> Self {
+        if !radius.is_finite() || lights.len() > 256 {
+            return Self::ALL;
+        }
+        if lights.len() <= MAX_OBJECT_LIGHTS && lights.iter().all(|l| !is_local(l)) {
+            // Nothing to cull: skip the list.
+            return Self::ALL;
+        }
+        let mut global: [u8; MAX_OBJECT_LIGHTS] = [0; MAX_OBJECT_LIGHTS];
+        let mut global_count = 0usize;
+        let mut local: Vec<(f32, u8)> = Vec::new();
+        for (index, light) in lights.iter().enumerate() {
+            if !is_local(light) {
+                if global_count == MAX_OBJECT_LIGHTS {
+                    return Self::ALL;
+                }
+                global[global_count] = index as u8;
+                global_count += 1;
+                continue;
+            }
+            let position = Vec3::new(light.position[0], light.position[1], light.position[2]);
+            let range = light.direction[3];
+            let gap = (position - center).length() - radius;
+            if gap >= range || light.color[3] <= 0.0 {
+                continue;
+            }
+            // Brightness at the nearest point of the sphere, for ranking only.
+            let near = gap.max(0.5);
+            local.push((light.color[3] / (near * near), index as u8));
+        }
+        let room = MAX_OBJECT_LIGHTS - global_count;
+        if local.len() > room {
+            local.sort_by(|a, b| b.0.total_cmp(&a.0));
+            local.truncate(room);
+        }
+        let mut result = Self::default();
+        let indices = global[..global_count].iter().copied().chain(local.iter().map(|(_, i)| *i));
+        let mut count = 0usize;
+        for (slot, index) in indices.enumerate() {
+            result.packed[slot / 4] |= (index as u32) << ((slot % 4) * 8);
+            count += 1;
+        }
+        result.info = count as u32 + 1;
+        result
+    }
+}
+
+/// Lights with a finite range: point, spot and area lights with range > 0.
+fn is_local(light: &LightUniform) -> bool {
+    let kind = light.position[3];
+    (kind == 1.0 || kind == 2.0 || kind == 3.0) && light.direction[3] > 0.0
 }
 
 impl Default for ObjectUniform {
@@ -329,12 +442,18 @@ impl Default for ObjectUniform {
             model: Mat4::IDENTITY.to_cols_array_2d(),
             normal_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             flags: [1.0, 0.0, 0.0, 0.0],
+            lights: [0; 4],
+            light_info: [0; 4],
         }
     }
 }
 
 impl ObjectUniform {
     pub fn new(model: &Mat4, receive_shadow: bool) -> Self {
+        Self::with_lights(model, receive_shadow, ObjectLights::ALL)
+    }
+
+    pub fn with_lights(model: &Mat4, receive_shadow: bool, lights: ObjectLights) -> Self {
         let normal = Mat3::from_mat4(*model).inverse().transpose();
         Self {
             model: model.to_cols_array_2d(),
@@ -346,6 +465,8 @@ impl ObjectUniform {
             )
             .to_cols_array_2d(),
             flags: [if receive_shadow { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+            lights: lights.packed,
+            light_info: [lights.info, 0, 0, 0],
         }
     }
 }

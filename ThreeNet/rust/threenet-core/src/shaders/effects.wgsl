@@ -14,7 +14,8 @@ struct EffectsParams {
 };
 
 @group(0) @binding(0) var color_texture: texture_2d<f32>;
-@group(0) @binding(1) var depth_texture: texture_depth_2d;
+// Bound as unfilterable float, not texture_depth_2d: GLSL (the GLES backend) has no textureLoad from depth textures.
+@group(0) @binding(1) var depth_texture: texture_2d<f32>;
 @group(0) @binding(2) var linear_sampler: sampler;
 @group(0) @binding(3) var<uniform> params: EffectsParams;
 
@@ -36,7 +37,7 @@ fn vs_fullscreen(@builtin(vertex_index) index: u32) -> FullscreenVertex {
 fn hardware_depth(uv: vec2<f32>) -> f32 {
     let size = vec2<f32>(textureDimensions(depth_texture));
     let pixel = clamp(vec2<i32>(uv * size), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
-    return textureLoad(depth_texture, pixel, 0);
+    return textureLoad(depth_texture, pixel, 0).r;
 }
 
 /// Distance along the view axis for a hardware depth sample.

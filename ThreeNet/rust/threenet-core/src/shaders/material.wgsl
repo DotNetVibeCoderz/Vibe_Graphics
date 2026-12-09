@@ -38,6 +38,10 @@ struct ObjectData {
     normal_matrix: mat4x4<f32>,
     // x = receives shadows
     flags: vec4<f32>,
+    // Packed 8 bit light indices, see Surface.light_list.
+    lights: vec4<u32>,
+    // x = light count + 1 (0 = every light)
+    light_info: vec4<u32>,
 };
 
 @group(1) @binding(0) var<uniform> material: MaterialData;
@@ -96,6 +100,8 @@ struct VertexOutput {
     // Linear depth along the camera axis, used to pick a shadow cascade.
     @location(5) view_depth: f32,
     @location(6) receive_shadow: f32,
+    @location(7) @interpolate(flat) light_list: vec4<u32>,
+    @location(8) @interpolate(flat) light_count: u32,
 };
 
 @vertex
@@ -127,6 +133,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     out.view_distance = length(world_position.xyz - frame.camera_position.xyz);
     out.view_depth = -(frame.view * world_position).z;
     out.receive_shadow = object.flags.x;
+    out.light_list = object.lights;
+    out.light_count = object.light_info.x;
     return out;
 }
 
@@ -188,6 +196,8 @@ fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
     out.view_distance = length(world_position.xyz - frame.camera_position.xyz);
     out.view_depth = -(frame.view * world_position).z;
     out.receive_shadow = object.flags.x;
+    out.light_list = object.lights;
+    out.light_count = object.light_info.x;
     return out;
 }
 
@@ -250,6 +260,8 @@ fn material_surface(input: VertexOutput, front_facing: bool) -> Surface {
     surface.reflectance = material.params0.z;
     surface.shading_model = material.params1.w;
     surface.receive_shadow = input.receive_shadow;
+    surface.light_list = input.light_list;
+    surface.light_count = input.light_count;
     surface.clearcoat = material.extended0.x;
     surface.clearcoat_roughness = material.extended0.y;
     surface.sheen = material.extended1.rgb;
@@ -267,7 +279,7 @@ fn material_surface(input: VertexOutput, front_facing: bool) -> Surface {
     // along the uv.
     let grain = material.extended0.w;
     let base_tangent = input.world_tangent.xyz;
-    if (abs(grain) > 0.0001 && length(base_tangent) > 1.0e-5) {
+    if (TN_EXTENDED && abs(grain) > 0.0001 && length(base_tangent) > 1.0e-5) {
         let n = surface.normal;
         let t = normalize(base_tangent - n * dot(n, base_tangent));
         let b = cross(n, t) * input.world_tangent.w;

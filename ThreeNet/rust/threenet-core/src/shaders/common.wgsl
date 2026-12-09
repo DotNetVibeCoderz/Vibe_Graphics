@@ -24,6 +24,19 @@ const LIGHT_HEMISPHERE: f32 = 5.0;
 
 const ALPHA_MASK: f32 = 1.0;
 
+// Feature switches. Scene pipelines rewrite the ones their material and the
+// frame do not use to `false` (`pipeline::features::apply`, keyed by
+// `PipelineKey::features`), so the driver drops that code; small mobile GPUs
+// pay for the register pressure of the full shader even when a branch is never
+// taken. Every other pass keeps the defaults, which leave everything on.
+const TN_EXTENDED: bool = true; // clearcoat, sheen, anisotropy, iridescence, transmission
+const TN_IBL: bool = true;      // image based light from the environment map or procedural sky
+const TN_DEBUG: bool = true;    // debug views
+const TN_SHADOWS: bool = true;  // shadow map lookups
+const TN_CLIP: bool = true;     // clipping planes
+const TN_PROBE: bool = true;    // spherical harmonic light probe
+const TN_SSAO: bool = true;     // screen space ambient occlusion
+
 struct Frame {
     view: mat4x4<f32>,
     projection: mat4x4<f32>,
@@ -61,6 +74,9 @@ struct Frame {
 /// top of every fragment stage, before anything is shaded that would be thrown
 /// away - a section through a model without opening the model.
 fn is_clipped(world_position: vec3<f32>) -> bool {
+    if (!TN_CLIP) {
+        return false;
+    }
     let count = i32(frame.clip_count.x);
     for (var i: i32 = 0; i < count; i = i + 1) {
         let plane = frame.clip_planes[i];
@@ -126,6 +142,11 @@ struct Surface {
     reflectance: f32,
     shading_model: f32,
     receive_shadow: f32,
+    /// The lights that reach this object, as 8 bit indices into the light
+    /// buffer, four per component. Only the first `light_count - 1` are used;
+    /// `light_count == 0` (a zeroed surface, the deferred pass) means every light.
+    light_list: vec4<u32>,
+    light_count: u32,
     /// A thin glossy layer over the whole surface: car paint, lacquer, a
     /// varnished floor. 0 is off.
     clearcoat: f32,
@@ -565,7 +586,7 @@ fn eval_iridescence(
 /// Schlick term, so a material that does not ask for it pays only a branch.
 fn iridescent_fresnel(surface: Surface, f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
     let base = fresnel_schlick(cos_theta, f0);
-    if (surface.iridescence <= 0.0) {
+    if (!TN_EXTENDED || surface.iridescence <= 0.0) {
         return base;
     }
     let film = eval_iridescence(
@@ -667,7 +688,7 @@ fn evaluate_light(light: Light, surface: Surface, view: vec3<f32>, world_positio
     let v_dot_h = max(dot(view, half_vector), 0.0);
 
     var d = distribution_ggx(n_dot_h, surface.roughness);
-    if (abs(surface.anisotropy) > 0.001 && length(surface.tangent) > 1.0e-4) {
+    if (TN_EXTENDED && abs(surface.anisotropy) > 0.001 && length(surface.tangent) > 1.0e-4) {
         // Orthonormalise against the shading normal, which a normal map moves.
         let tangent = normalize(surface.tangent - surface.normal * dot(surface.normal, surface.tangent));
         let bitangent = cross(surface.normal, tangent);
@@ -693,7 +714,7 @@ fn evaluate_light(light: Light, surface: Surface, view: vec3<f32>, world_positio
     var result = diffuse + specular;
 
     // Cloth: a wide retroreflective lobe over the top, strongest at the rim.
-    if (any(surface.sheen > vec3<f32>(0.0))) {
+    if (TN_EXTENDED && any(surface.sheen > vec3<f32>(0.0))) {
         let sheen_d = distribution_charlie(n_dot_h, surface.sheen_roughness);
         let sheen_v = visibility_sheen(n_dot_v, n_dot_l);
         result = result + surface.sheen * sheen_d * sheen_v;
@@ -701,7 +722,7 @@ fn evaluate_light(light: Light, surface: Surface, view: vec3<f32>, world_positio
 
     // A clear lacquer over everything: its own narrow lobe, always dielectric,
     // and what it reflects it also takes away from the layer underneath.
-    if (surface.clearcoat > 0.0) {
+    if (TN_EXTENDED && surface.clearcoat > 0.0) {
         let coat_roughness = clamp(surface.clearcoat_roughness, 0.03, 1.0);
         let coat_d = distribution_ggx(n_dot_h, coat_roughness);
         let coat_g = geometry_smith(n_dot_v, n_dot_l, coat_roughness);
@@ -747,14 +768,21 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
     let view = normalize(frame.camera_position.xyz - world_position);
     var lit = vec3<f32>(0.0);
     var ambient_light = frame.ambient.rgb * frame.ambient.w;
-    if (frame.light_probe[0].w > 0.5) {
+    if (TN_PROBE && frame.light_probe[0].w > 0.5) {
         // Directional ambient: the side of a surface facing the window is lit
         // and the side facing away is not, which a scalar ambient cannot do.
         ambient_light = ambient_light + light_probe_irradiance(surface.normal);
     }
 
-    let count = u32(frame.misc.x);
-    for (var i: u32 = 0u; i < count; i = i + 1u) {
+    // Forward draws carry their own light list (see `light_list`), so a
+    // surface only pays for the lights whose range reaches its object.
+    let listed = surface.light_count > 0u;
+    let count = select(u32(frame.misc.x), surface.light_count - 1u, listed);
+    for (var n: u32 = 0u; n < count; n = n + 1u) {
+        var i = n;
+        if (listed) {
+            i = (surface.light_list[n >> 2u] >> ((n & 3u) * 8u)) & 0xffu;
+        }
         let light = light_buffer.lights[i];
         if (light.position.w == LIGHT_AMBIENT) {
             ambient_light = ambient_light + light.color.rgb * light.color.w;
@@ -765,14 +793,17 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
             let sky = mix(light.params.rgb, light.color.rgb, up * 0.5 + 0.5);
             ambient_light = ambient_light + sky * light.color.w;
         } else {
-            let visibility = shadow_visibility(light, world_position, surface.normal, view_depth, surface.receive_shadow);
+            var visibility = 1.0;
+            if (TN_SHADOWS) {
+                visibility = shadow_visibility(light, world_position, surface.normal, view_depth, surface.receive_shadow);
+            }
             lit = lit + evaluate_light(light, surface, view, world_position, visibility);
         }
     }
 
     // Screen space ambient occlusion from the SSAO pass (1.0 when disabled).
     var ao = 1.0;
-    if (frame.screen.z > 0.5) {
+    if (TN_SSAO && frame.screen.z > 0.5) {
         ao = textureSampleLevel(ao_texture, ao_sampler, pixel / frame.screen.xy, 0.0).r;
         surface.occlusion = surface.occlusion * ao;
     }
@@ -782,7 +813,7 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
     // Glass: what is behind the surface, bent by the refraction and tinted by
     // how far the light travelled through it. This replaces the diffuse rather
     // than adding to it - light that passed through did not scatter back.
-    if (surface.transmission > 0.0) {
+    if (TN_EXTENDED && surface.transmission > 0.0) {
         let view_direction = normalize(frame.camera_position.xyz - world_position);
         let bent = refract(-view_direction, surface.normal, 1.0 / max(surface.ior, 1.0001));
         // The offset is in screen space and scaled by thickness: a thick pane
@@ -800,7 +831,7 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
     // a generated sky reflects that sky rather than nothing at all.
     let has_environment = frame.misc.y > 0.5;
     let has_procedural_sky = frame.sky_sun.w > 1.5;
-    if ((has_environment || has_procedural_sky) && surface.shading_model == SHADING_PBR) {
+    if (TN_IBL && (has_environment || has_procedural_sky) && surface.shading_model == SHADING_PBR) {
         let f0 = surface_f0(surface);
         let n_dot_v = max(dot(surface.normal, view), 1e-4);
         let reflected = reflect(-view, surface.normal);
@@ -814,7 +845,7 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
             prefiltered = sky_radiance(reflected, surface.roughness);
         }
         var f = fresnel_schlick_roughness(n_dot_v, f0, surface.roughness);
-        if (surface.iridescence > 0.0) {
+        if (TN_EXTENDED && surface.iridescence > 0.0) {
             // The film colours what the surface takes from the environment as
             // well, which is most of what a bubble or an oil slick is made of.
             f = mix(
@@ -854,6 +885,9 @@ const DEBUG_UV: u32 = 10u;
 const DEBUG_UNAVAILABLE: u32 = 255u;
 
 fn debug_view() -> u32 {
+    if (!TN_DEBUG) {
+        return DEBUG_OFF;
+    }
     return u32(frame.debug.x);
 }
 
