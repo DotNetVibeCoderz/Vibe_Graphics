@@ -68,7 +68,10 @@ pub(super) fn create(options: &XrSessionOptions) -> Result<Box<dyn Driver>, XrEr
     let available = entry
         .enumerate_extensions()
         .map_err(|error| XrError::Unavailable(format!("no OpenXR runtime: {error}")))?;
-    let d3d12 = cfg!(windows) && available.khr_d3d12_enable;
+    #[cfg(windows)]
+    let d3d12 = available.khr_d3d12_enable;
+    #[cfg(not(windows))]
+    let d3d12 = false;
     let api = choose_graphics_api(options.graphics, d3d12, available.khr_vulkan_enable2).ok_or_else(|| {
         XrError::Unavailable(format!(
             "the OpenXR runtime offers no usable graphics binding for {:?} (D3D12: {d3d12}, Vulkan 2: {})",
@@ -78,6 +81,7 @@ pub(super) fn create(options: &XrSessionOptions) -> Result<Box<dyn Driver>, XrEr
 
     let mut extensions = xr::ExtensionSet::default();
     match api {
+        #[cfg(windows)]
         GraphicsApi::D3D12 => extensions.khr_d3d12_enable = true,
         _ => extensions.khr_vulkan_enable2 = true,
     }
