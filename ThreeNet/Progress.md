@@ -3,6 +3,12 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
+## 2026-12-10 - 0.13.1: complete runtimes
+
+- 0.13.0 on NuGet shipped without the osx-x64 binary: the Intel-Mac CI job was cancelled before it started and the pack step only warned.
+  0.13.1 is the same code with every runtime, and the pack step now fails a publish when any runtime is missing.
+- Gate the D3D12 OpenXR extension on Windows so the XR session code builds on Linux.
+
 ## 2026-12-10 - OpenXR headset sessions (0.13.0)
 
 Asked for by OilGas.Net's XR twin viewer: render a ThreeNet scene to a headset, not only probe for one.
