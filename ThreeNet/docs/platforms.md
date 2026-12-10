@@ -21,7 +21,7 @@ code runs everywhere and reports "not included in this build" instead of failing
 | `basis` | yes | Basis Universal transcoding (C++) | browser |
 | `audio-output` | yes | cpal audio device (the mixer and decoders are always built) | browser |
 | `gamepad` | yes | physical gamepads via gilrs (virtual pads always work) | browser |
-| `xr` | yes | OpenXR runtime discovery | browser |
+| `xr` | yes | OpenXR runtime discovery and headset sessions (`XrSession`: D3D12 / Vulkan on Windows, Vulkan on Linux) | browser |
 | `gltf-lights` | yes | KHR_lights_punctual import | - |
 
 Native windows (`AppWindow`, winit) are not built for Android and the browser: those hosts own the surface.

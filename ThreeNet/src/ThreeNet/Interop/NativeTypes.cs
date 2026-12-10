@@ -12,6 +12,7 @@ internal static class NativeStatus
     public const int InvalidHandle = -3;
     public const int InvalidArgument = -4;
     public const int BufferTooSmall = -5;
+    public const int XrUnavailable = -6;
 }
 
 /// <summary>Interleaved vertex, must match <c>threenet_core::geometry::Vertex</c>.</summary>
@@ -211,6 +212,31 @@ internal struct NativeXrInfo
     public uint ViewCount;
     public int OrientationTracking;
     public int PositionTracking;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeXrSessionDesc
+{
+    public NativeRendererDesc Renderer;
+    public uint Graphics;
+    public uint ReferenceSpace;
+    public float ResolutionScale;
+    public float Near;
+    public float Far;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeXrSessionInfo
+{
+    public uint Graphics;
+    public uint Width;
+    public uint Height;
+    public uint ViewCount;
+    public uint ColorFormat;
+    public uint BlendMode;
+    public uint ReferenceSpace;
+    public int State;
+    public int Running;
 }
 
 [StructLayout(LayoutKind.Sequential)]

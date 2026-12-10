@@ -573,6 +573,24 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial int tn_xr_probe(out NativeXrInfo info, byte* buffer, int capacity);
 
+    [LibraryImport(Library)]
+    internal static partial int tn_xr_session_create(in NativeXrSessionDesc desc, out nint session);
+
+    [LibraryImport(Library)]
+    internal static partial void tn_xr_session_destroy(nint session);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_xr_session_poll_events(nint session, out int state);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_xr_session_render_frame(nint session, nint scene, uint rigNode, out int rendered);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_xr_session_request_exit(nint session);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_xr_session_get_info(nint session, out NativeXrSessionInfo info, byte* buffer, int capacity);
+
     // ------------------------------------------------------------ renderer
 
     [LibraryImport(Library)]

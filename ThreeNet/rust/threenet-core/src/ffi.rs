@@ -37,6 +37,9 @@ pub mod status {
     pub const INVALID_HANDLE: i32 = -3;
     pub const INVALID_ARGUMENT: i32 = -4;
     pub const BUFFER_TOO_SMALL: i32 = -5;
+    /// OpenXR sessions: no loader, runtime, headset or usable graphics
+    /// binding, or a build without them. Expected on most machines.
+    pub const XR_UNAVAILABLE: i32 = -6;
 }
 
 thread_local! {
@@ -5303,5 +5306,199 @@ pub unsafe extern "C" fn tn_xr_probe(out: *mut TnXrInfo, buffer: *mut c_char, ca
         };
     }
     let text = format!("{}|{}|{}|{}", probe.runtime_name, probe.runtime_version, probe.system_name, probe.message.replace('|', "/"));
+    unsafe { copy_string(&text, buffer, capacity) }
+}
+
+// ------------------------------------------------------------- XR sessions
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TnXrSessionDesc {
+    /// Renderer quality; width, height and bgra_output are ignored (the
+    /// swapchain decides), motion blur is forced off.
+    pub renderer: TnRendererDesc,
+    /// 0 auto (D3D12 on Windows when offered, else Vulkan), 1 D3D12, 2 Vulkan.
+    pub graphics: u32,
+    /// 0 local, 1 stage (falls back to local).
+    pub reference_space: u32,
+    /// Multiplies the recommended eye size; 0 or 1 keeps it.
+    pub resolution_scale: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TnXrSessionInfo {
+    pub graphics: u32,
+    pub width: u32,
+    pub height: u32,
+    pub view_count: u32,
+    /// 1 RGBA8 sRGB, 2 BGRA8 sRGB.
+    pub color_format: u32,
+    /// XrEnvironmentBlendMode: 1 opaque, 2 additive, 3 alpha blend.
+    pub blend_mode: u32,
+    pub reference_space: u32,
+    pub state: i32,
+    pub running: i32,
+}
+
+fn xr_fail(error: crate::xr::XrError) -> i32 {
+    let code = match &error {
+        crate::xr::XrError::Unavailable(_) => status::XR_UNAVAILABLE,
+        crate::xr::XrError::Failed(_) => status::ERROR,
+    };
+    set_last_error(error.to_string());
+    code
+}
+
+/// Runs an XR entry point, turning a panic into an error status. (Release
+/// builds abort on panic, so this guards debug builds and tests; the code
+/// itself reports failures as statuses.)
+fn xr_guard(body: impl FnOnce() -> i32) -> i32 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+        Ok(code) => code,
+        Err(_) => {
+            set_last_error("panic inside the OpenXR session");
+            status::ERROR
+        }
+    }
+}
+
+macro_rules! xr_session_ref {
+    ($session:expr) => {
+        match unsafe { $session.as_mut() } {
+            Some(session) => session,
+            None => {
+                set_last_error("XR session pointer is null");
+                return status::NULL_POINTER;
+            }
+        }
+    };
+}
+
+/// Creates an OpenXR session rendering to the connected headset. Returns
+/// `XR_UNAVAILABLE` (-6) when there is no runtime, headset or graphics binding.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_xr_session_create(
+    desc: *const TnXrSessionDesc,
+    out_session: *mut *mut crate::xr::XrSession,
+) -> i32 {
+    let Some(desc) = (unsafe { desc.as_ref() }).copied() else {
+        set_last_error("XR session descriptor is null");
+        return status::NULL_POINTER;
+    };
+    if out_session.is_null() {
+        set_last_error("output pointer is null");
+        return status::NULL_POINTER;
+    }
+    unsafe { *out_session = std::ptr::null_mut() };
+    xr_guard(|| {
+        let defaults = crate::xr::XrSessionOptions::default();
+        let options = crate::xr::XrSessionOptions {
+            renderer: RendererConfig::from(desc.renderer),
+            graphics: crate::xr::GraphicsApi::from_u32(desc.graphics),
+            reference_space: crate::xr::ReferenceSpace::from_u32(desc.reference_space),
+            resolution_scale: desc.resolution_scale,
+            near: if desc.near > 0.0 { desc.near } else { defaults.near },
+            far: if desc.far > desc.near && desc.far > 0.0 { desc.far } else { defaults.far },
+        };
+        match crate::xr::XrSession::create(&options) {
+            Ok(session) => {
+                unsafe { *out_session = Box::into_raw(Box::new(session)) };
+                status::OK
+            }
+            Err(error) => xr_fail(error),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_xr_session_destroy(session: *mut crate::xr::XrSession) {
+    if !session.is_null() {
+        let _ = xr_guard(|| {
+            drop(unsafe { Box::from_raw(session) });
+            status::OK
+        });
+    }
+}
+
+/// Handles pending runtime events (begins / ends the session as asked) and
+/// writes the session state (`XrSessionState` values).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_xr_session_poll_events(session: *mut crate::xr::XrSession, out_state: *mut i32) -> i32 {
+    let session = xr_session_ref!(session);
+    xr_guard(|| match session.poll_events() {
+        Ok(state) => {
+            if let Some(out) = unsafe { out_state.as_mut() } {
+                *out = state as i32;
+            }
+            status::OK
+        }
+        Err(error) => xr_fail(error),
+    })
+}
+
+/// Waits for the next frame, renders both eyes from `rig_node` and submits
+/// them. `out_rendered` is 1 when a frame reached the headset.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_xr_session_render_frame(
+    session: *mut crate::xr::XrSession,
+    scene: *mut Scene,
+    rig_node: u32,
+    out_rendered: *mut i32,
+) -> i32 {
+    let session = xr_session_ref!(session);
+    let scene = scene_ref!(scene);
+    if let Some(out) = unsafe { out_rendered.as_mut() } {
+        *out = 0;
+    }
+    xr_guard(|| match session.render_frame(scene, rig_node) {
+        Ok(rendered) => {
+            if let Some(out) = unsafe { out_rendered.as_mut() } {
+                *out = rendered as i32;
+            }
+            status::OK
+        }
+        Err(error) => xr_fail(error),
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_xr_session_request_exit(session: *mut crate::xr::XrSession) -> i32 {
+    let session = xr_session_ref!(session);
+    xr_guard(|| match session.request_exit() {
+        Ok(()) => status::OK,
+        Err(error) => xr_fail(error),
+    })
+}
+
+/// Reads what the session negotiated; strings are "runtime name|system name".
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_xr_session_get_info(
+    session: *mut crate::xr::XrSession,
+    out: *mut TnXrSessionInfo,
+    buffer: *mut c_char,
+    capacity: i32,
+) -> i32 {
+    let session = xr_session_ref!(session);
+    let info = session.info();
+    if let Some(out) = unsafe { out.as_mut() } {
+        *out = TnXrSessionInfo {
+            graphics: info.graphics as u32,
+            width: info.width,
+            height: info.height,
+            view_count: info.view_count,
+            color_format: match info.color_format {
+                wgpu::TextureFormat::Bgra8UnormSrgb => 2,
+                _ => 1,
+            },
+            blend_mode: info.blend_mode,
+            reference_space: info.reference_space as u32,
+            state: session.state() as i32,
+            running: session.is_running() as i32,
+        };
+    }
+    let text = format!("{}|{}", info.runtime_name.replace('|', "/"), info.system_name.replace('|', "/"));
     unsafe { copy_string(&text, buffer, capacity) }
 }

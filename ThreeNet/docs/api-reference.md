@@ -230,7 +230,9 @@ See [interactivity.md](interactivity.md).
   `Update`, `Stop`.
 - `ThreeNet.Networking`: `NetworkSession.Host/Connect`, `Update`, `Send`, `Replicate`, `StopReplicating`, `Peers`,
   `LocalPeerId`, events; `NetworkOptions`; `ReplicatedNode`.
-- XR: `XrRuntime.Probe()` → `XrRuntimeInfo`; `Camera.OffAxis`; `StereoRig` (`Apply`, `RenderSideBySide`).
+- XR: `XrRuntime.Probe()` → `XrRuntimeInfo`; `XrSession.Create(scene, XrSessionOptions?)` / `TryCreate(scene, options, out session, out message)`,
+  `PollEvents()` → `XrSessionState`, `TryRenderFrame(Node cameraRig)`, `IsRunning`, `ShouldExit`, `State`, `Info` (`XrSessionInfo`),
+  `RequestExit()`, `Dispose()`; `XrGraphicsApi`, `XrReferenceSpace`, `XrBlendMode`; `Camera.OffAxis`; `StereoRig` (`Apply`, `RenderSideBySide`).
 
 See [extensions.md](extensions.md).
 

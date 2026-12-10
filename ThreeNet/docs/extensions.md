@@ -90,8 +90,80 @@ session.Update();
 - `Camera.OffAxis(left, right, up, down)` renders asymmetric frusta (OpenXR field of view convention).
 - `StereoRig(scene, head, ipd, fov, focalDistance)` creates two eye cameras converging on a focal plane;
   `RenderSideBySide(renderer)` produces a side-by-side image for 3D displays and previews.
-- **Not yet**: OpenXR sessions, swapchains and head pose tracking (frame submission to a headset needs a
-  Vulkan / D3D12 interop path from wgpu). See PLAN.md.
+
+### Headset sessions (`XrSession`, 0.13)
+
+`XrSession` renders a scene to a headset through OpenXR: Windows Mixed Reality and HoloLens 2 over
+Holographic Remoting, SteamVR, Meta Link, Monado.
+
+```csharp
+using Scene scene = new();
+Node rig = scene.CreateNode(name: "xr rig");          // the tracking space origin in the world
+// ... build the scene ...
+
+if (!XrSession.TryCreate(scene, new XrSessionOptions { ReferenceSpace = XrReferenceSpace.Stage },
+                         out XrSession? xr, out string why))
+{
+    Console.WriteLine(why);                           // no runtime / headset: fall back to the desktop view
+    return;
+}
+
+using (xr)
+{
+    while (!xr!.ShouldExit)
+    {
+        xr.PollEvents();                              // begins / ends the session as the runtime asks
+        if (xr.IsRunning)
+        {
+            xr.TryRenderFrame(rig);                   // blocks in xrWaitFrame: paced by the headset
+        }
+        else
+        {
+            Thread.Sleep(50);
+        }
+    }
+}
+```
+
+- **Graphics binding.** `XrGraphicsApi.Auto` uses D3D12 (`XR_KHR_D3D12_enable`) on Windows when the
+  runtime offers it, otherwise Vulkan (`XR_KHR_vulkan_enable2`, Windows and Linux). For D3D12 the renderer's
+  device is opened on the adapter whose LUID the runtime asks for; for Vulkan the runtime creates the
+  instance and device (`xrCreateVulkanInstanceKHR` / `xrCreateVulkanDeviceKHR`) and wgpu adopts them through
+  wgpu-hal (`Instance::from_raw`, `expose_adapter`, `device_from_raw`).
+- **Swapchains.** One colour swapchain per eye at the recommended size (`ResolutionScale` scales it, the
+  runtime's maximum clamps it). The format is the first 8 bit sRGB format in the runtime's preference
+  order (RGBA or BGRA). Every swapchain image is wrapped once as a wgpu texture
+  (`create_texture_from_hal`), so the renderer's post chain writes straight into the image the compositor
+  reads - no copies.
+- **Frame.** `xrWaitFrame` → `xrBeginFrame` → `xrLocateViews` for the predicted display time → for each eye:
+  acquire, wait, render the eye's pose and asymmetric field of view (`Camera.OffAxis`, the same maths as
+  `StereoRig`), release → `xrEndFrame` with one projection layer. A frame the runtime says not to render,
+  or one without valid tracking, is ended with no layers and `TryRenderFrame` returns `false`.
+- **Camera rig.** Poses come in the reference space (`Local` seated, `Stage` floor level - falling back to
+  `Local` when there is no stage). The rig node places that space in the world: move or turn the rig to
+  move the viewer. Two child nodes ("xr left eye", "xr right eye") are created under it on first use.
+- **Blend mode.** Opaque where offered; HoloLens only offers additive (black is see-through), reported as
+  `Info.BlendMode`.
+- **Lifecycle.** READY → begin, STOPPING → end, EXITING / LOSS_PENDING → `ShouldExit`; dispose the session
+  then. `RequestExit()` asks the runtime to wind it down. Call everything from one thread, off the UI
+  thread.
+- **No runtime.** `XrSession.Create` throws a `ThreeNetException` whose `Status` is
+  `XrSession.UnavailableStatus` (-6) when there is no loader, runtime, headset or usable graphics binding;
+  `TryCreate` returns `false` with the reason. Builds without the `xr` feature, and platforms other than
+  Windows and Linux (Android, macOS, iOS, the browser), report the same.
+
+Limits, stated plainly:
+
+- **Verified:** the build (with and without `xr`), the no-runtime path (.NET and Rust tests) and the
+  pure parts - field of view to projection, pose to view matrix, swapchain format, blend mode, graphics API
+  and Vulkan version choice, swapchain size, lifecycle rules - by unit tests. **Not verified here:** the
+  session against a real runtime and headset; the development machine has no OpenXR runtime. Treat the
+  first run on a headset as the real test.
+- Each eye is a full render (two passes, shadow maps included); there is no multiview yet.
+- Depth is not submitted (`XR_KHR_composition_layer_depth`), so runtimes cannot use it for reprojection.
+- Motion blur is forced off (the two eyes would blur into each other); other renderer settings apply.
+- Controllers and hand input are not bound yet; read input from `Gamepads` or your own OpenXR actions.
+- Android standalone headsets (Quest) need the Android loader initialisation and are not covered.
 
 ---
 

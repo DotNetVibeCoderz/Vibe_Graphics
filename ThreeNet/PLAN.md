@@ -69,7 +69,7 @@ Made by Gravicode Studios, led by Kang Fadhil.
 |---|---|---|
 | Physics (Bullet / PhysX / Rapier) | ✅ | Rapier 0.35: bodies, colliders (incl. trimesh / convex), forces, raycasts, contact events, joints, character controller |
 | Spatial audio | ✅ | cpal output + software mixer: panning, attenuation, Doppler, air absorption; WAV/OGG/MP3/FLAC via symphonia; offline rendering |
-| VR/AR via OpenXR | 🟡 | Runtime / headset probe, off-axis cameras, `StereoRig`; headset sessions and swapchain submission still open |
+| VR/AR via OpenXR | 🟡 | Runtime / headset probe, off-axis cameras, `StereoRig`, and `XrSession` (0.13): D3D12 / Vulkan binding through wgpu-hal, per-eye swapchains wrapped as wgpu textures, lifecycle, projection layer submission. Built and unit tested without a runtime; **not yet run on a headset**. Open: depth submission, multiview, controller input, Android standalone |
 | Networking / multiplayer sync | ✅ | `NetworkSession` (UDP): host relay, reliable ordered + unreliable messages, interpolated node replication, timeouts |
 | Water, fire and VFX (`ThreeNet.Effects`) | ✅ | `WaterSimulation` / `WaterSurface` (wave equation height field, caustics by differential area, sky reflection, depth absorption), `FireEffect` (ray marched volume with simplex turbulence), `CloudLayer` (ray marched cloud deck with sun shadowing; 0.12.2), `ParticleEffect` (emitter shapes, curl noise, attractors, collision, colour over life) |
 
@@ -167,8 +167,10 @@ here are wgpu, offscreen rendering and the WGSL / GLSL hooks. `ArrayCamera` is a
 Open work, with why it is still open. Phase 8 above is the wider gap list against Three.js; these are the
 items that were already in flight before it was written.
 
-1. **OpenXR sessions and swapchain submission.** Needs Vulkan / D3D12 interop out of wgpu and a headset to
-   verify against; the runtime probe and off-axis stereo cameras are in.
+1. **OpenXR: verify sessions on a headset.** `XrSession` (0.13) implements the D3D12 and Vulkan bindings,
+   swapchains and the frame loop, but this machine has no OpenXR runtime, so only the build, the no-runtime
+   path and the maths are tested. Next: run it on Windows Mixed Reality / HoloLens 2 remoting and SteamVR,
+   then depth submission (`XR_KHR_composition_layer_depth`), multiview and controller actions.
 2. **Browser (WebGL2) and iOS on real targets.** Both are built and packaged by CI, but nothing here can run
    an iOS device or a browser build end to end, so neither is claimed as tested. (Android is now covered: it
    renders live on a real phone.)

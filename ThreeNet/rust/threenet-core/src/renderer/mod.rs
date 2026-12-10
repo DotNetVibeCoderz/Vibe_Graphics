@@ -549,25 +549,7 @@ impl Renderer {
         }))
         .map_err(|_| Error::NoAdapter)?;
 
-        let mut features = wgpu::Features::empty();
-        let polygon_mode_line = adapter
-            .features()
-            .contains(wgpu::Features::POLYGON_MODE_LINE);
-        if polygon_mode_line {
-            features |= wgpu::Features::POLYGON_MODE_LINE;
-        }
-        // Compressed texture formats are uploaded natively whenever the adapter
-        // supports them (KTX2 blocks, transcoded Basis Universal).
-        features |= adapter.features()
-            & (wgpu::Features::TEXTURE_COMPRESSION_BC
-                | wgpu::Features::TEXTURE_COMPRESSION_ETC2
-                | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
-        // Frame timing is optional: ask for it only when both halves are there,
-        // since an encoder timestamp needs the second one.
-        if adapter.features().contains(timing::required_features()) {
-            features |= timing::required_features();
-        }
-
+        let features = desired_features(adapter.features());
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("threenet.device"),
             required_features: features,
@@ -578,6 +560,34 @@ impl Renderer {
         }))
         .map_err(|e| Error::Device(e.to_string()))?;
 
+        Self::assemble(instance, adapter, device, queue, surface, config, None)
+    }
+
+    /// Creates an offscreen renderer on a device somebody else created - the
+    /// OpenXR session, whose runtime dictates the adapter (and on Vulkan the
+    /// device itself). Frames go to [`Renderer::render_to_view`]; the output
+    /// format must be the format of the views drawn into.
+    pub fn from_device(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        config: RendererConfig,
+        output_format: wgpu::TextureFormat,
+    ) -> Result<Self> {
+        Self::assemble(instance, adapter, device, queue, None, config, Some(output_format))
+    }
+
+    fn assemble(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        surface: Option<wgpu::Surface<'static>>,
+        config: RendererConfig,
+        output_override: Option<wgpu::TextureFormat>,
+    ) -> Result<Self> {
+        let polygon_mode_line = device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
         let width = config.width.max(1);
         let height = config.height.max(1);
 
@@ -609,8 +619,11 @@ impl Renderer {
                 surface.configure(&device, &surface_config);
                 (Some(surface_config), format)
             }
-            None if config.bgra_output => (None, wgpu::TextureFormat::Bgra8UnormSrgb),
-            None => (None, wgpu::TextureFormat::Rgba8UnormSrgb),
+            None => match output_override {
+                Some(format) => (None, format),
+                None if config.bgra_output => (None, wgpu::TextureFormat::Bgra8UnormSrgb),
+                None => (None, wgpu::TextureFormat::Rgba8UnormSrgb),
+            },
         };
 
         let samples = clamp_samples(&adapter, config.msaa_samples);
@@ -1481,6 +1494,35 @@ impl Renderer {
         // texture instead of the window.
         self.render_target = None;
         result
+    }
+
+    /// Renders one frame into a view the caller owns - an OpenXR swapchain
+    /// image wrapped as a wgpu texture. The view must have the renderer's size
+    /// and [`Renderer::output_format`]; the post chain and the overlay land in
+    /// it exactly as they would in a render target texture.
+    pub fn render_to_view(
+        &mut self,
+        scene: &mut Scene,
+        camera_node: Option<NodeId>,
+        view: &wgpu::TextureView,
+    ) -> Result<()> {
+        self.render_target = Some(view.clone());
+        let result = self.render(scene, camera_node);
+        // Cleared whatever happened, as in render_to_texture.
+        self.render_target = None;
+        result
+    }
+
+    /// Format of the finished image (surface, offscreen texture or the views
+    /// given to [`Renderer::render_to_view`]).
+    #[inline]
+    pub fn output_format(&self) -> wgpu::TextureFormat {
+        self.output_format
+    }
+
+    #[inline]
+    pub fn adapter(&self) -> &wgpu::Adapter {
+        &self.adapter
     }
 
     pub fn render(&mut self, scene: &mut Scene, camera_node: Option<NodeId>) -> Result<()> {
@@ -2713,6 +2755,25 @@ fn draw_scene_items(
     }
 
     (draw_calls, triangles)
+}
+
+/// The optional device features the renderer asks for, out of what an adapter
+/// offers. Shared with the OpenXR path, which has to name the same features
+/// when it opens a Vulkan device through the runtime.
+pub(crate) fn desired_features(available: wgpu::Features) -> wgpu::Features {
+    let mut features = available & wgpu::Features::POLYGON_MODE_LINE;
+    // Compressed texture formats are uploaded natively whenever the adapter
+    // supports them (KTX2 blocks, transcoded Basis Universal).
+    features |= available
+        & (wgpu::Features::TEXTURE_COMPRESSION_BC
+            | wgpu::Features::TEXTURE_COMPRESSION_ETC2
+            | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
+    // Frame timing is optional: ask for it only when both halves are there,
+    // since an encoder timestamp needs the second one.
+    if available.contains(timing::required_features()) {
+        features |= timing::required_features();
+    }
+    features
 }
 
 /// Creates the wgpu instance with the platform default backends.

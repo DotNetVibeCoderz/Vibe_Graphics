@@ -9,7 +9,7 @@
 | [effects.md](effects.md) | Simulated water with caustics, volumetric fire, and the particle system |
 | [formats.md](formats.md) | Every model importer, what each reads and what it does not, and the traps each format sets |
 | [interactivity.md](interactivity.md) | Node pointer events, native HUD overlay, gamepads |
-| [extensions.md](extensions.md) | Physics (Rapier), spatial audio, networking, OpenXR probe and stereo cameras |
+| [extensions.md](extensions.md) | Physics (Rapier), spatial audio, networking, OpenXR probe, headset sessions and stereo cameras |
 | [platforms.md](platforms.md) | Runtimes (Windows, Linux, macOS, Android, iOS, browser), build features, mobile and web builds |
 | [native-core.md](native-core.md) | Building, testing and extending the Rust core |
 | [editor.md](editor.md) | ThreeEditor (scene editor), scene documents and the plugin system |

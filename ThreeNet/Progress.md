@@ -3,6 +3,37 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
+## 2026-12-10 - OpenXR headset sessions (0.13.0)
+
+Asked for by OilGas.Net's XR twin viewer: render a ThreeNet scene to a headset, not only probe for one.
+
+- **`XrSession`** (`xr.rs` + `xr/session.rs`, .NET `Xr.cs`): `Create(scene, options)` / `TryCreate`,
+  `PollEvents()` → `XrSessionState`, `TryRenderFrame(Node cameraRig)`, `IsRunning`, `ShouldExit`,
+  `RequestExit()`, `Info`, `Dispose()`.
+- **Graphics binding via wgpu-hal.** D3D12 (`XR_KHR_D3D12_enable`, preferred on Windows): the wgpu DX12
+  adapter whose LUID the runtime requires is picked, and its device / queue go to `xrCreateSession`. Vulkan
+  (`XR_KHR_vulkan_enable2`, Windows and Linux): the runtime creates the VkInstance and VkDevice with the
+  extensions and features wgpu-hal asks for, and wgpu adopts them (`vulkan::Instance::from_raw`,
+  `expose_adapter`, `device_from_raw`, `Instance::from_hal`, `create_device_from_hal`).
+- **Swapchains.** One per eye at the recommended size, first 8 bit sRGB format in the runtime's order; every
+  image wrapped once with `create_texture_from_hal` and rendered into through the new
+  `Renderer::render_to_view` (the same path as render to texture). `Renderer::from_device` builds a renderer
+  on a device somebody else created; `desired_features` is shared by both.
+- **Frame loop.** wait → begin → locate views → per eye acquire / wait / render (pose + asymmetric FOV via
+  `Camera::off_axis`) / release → end with a projection layer; skipped frames and lost tracking end with
+  no layers. Lifecycle READY → begin, STOPPING → end, EXITING / LOSS_PENDING → exit.
+- **ABI 36.** `tn_xr_session_create/destroy/poll_events/render_frame/request_exit/get_info`,
+  `TnXrSessionDesc`, `TnXrSessionInfo`, and status `XR_UNAVAILABLE` (-6). XR entry points run under
+  `catch_unwind` (which only matters in debug builds: release aborts on panic) and report statuses.
+- Tests: Rust unit tests for FOV → projection, pose → view matrix, format / blend mode / graphics API /
+  Vulkan version choice, swapchain size and the lifecycle rule, plus "no headset → Unavailable";
+  .NET `XrSessionTests` for the no-runtime path (they step aside when a headset is present).
+
+Honest notes: **nothing here has run against an OpenXR runtime** - the machine has no loader or runtime,
+so the session code is compiled and reviewed but unexercised. No depth layer, no multiview (each eye is a
+full render including shadows), no controller actions, motion blur forced off, no Android standalone.
+The uncommitted `ThreeNetView.cs` change in this checkout is still unrelated and not part of this release.
+
 ## 2026-12-09 - Mobile GPU performance (0.12.3)
 
 Found while porting Our Happy Home to Android, measured on a Huawei MatePad SE 11" (Kirin 710, Mali-G51 MP4,
