@@ -7,7 +7,7 @@ code runs everywhere and reports "not included in this build" instead of failing
 | Runtime | Binary | Graphics | Build | Status |
 |---|---|---|---|---|
 | `win-x64` | `threenet_core.dll` | DX12 (Vulkan via `WGPU_BACKEND`) | CI + local | tested (GPU tests on real hardware; CI uses WARP) |
-| `linux-x64` | `libthreenet_core.so` | Vulkan / GLES | CI | built and tested in CI (GPU tests skip without an adapter) |
+| `linux-x64` | `libthreenet_core.so` | Vulkan / GLES | CI | built and tested in CI (GPU tests skip without an adapter); needs glibc 2.39 (Ubuntu 24.04, Debian 13, Fedora 40) |
 | `osx-arm64` | `libthreenet_core.dylib` | Metal | CI | built and tested in CI |
 | `osx-x64` | `libthreenet_core.dylib` | Metal | CI (cross) | built |
 | `android-arm64`, `android-x64` | `libthreenet_core.so` (API 26+) | Vulkan / GLES | CI + local (NDK) | built; emulator smoke test in CI |

@@ -31,7 +31,9 @@ jobs:
           - os: windows-latest
             rid: win-x64
             lib: threenet_core.dll
-          - os: ubuntu-latest
+          # Not ubuntu-latest: a library linked against a new glibc does not load on an older one, and
+          # the libm of Ubuntu 26.04 (2.43) shut out every other distribution.
+          - os: ubuntu-24.04
             rid: linux-x64
             lib: libthreenet_core.so
           - os: macos-latest
@@ -49,6 +51,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ThreeNet/rust -> target
+          # Objects compiled on another Ubuntu must not come back from the cache.
+          key: ${{ runner.os == 'Linux' && matrix.os || '' }}
 
       - name: Linux system libraries
         if: runner.os == 'Linux'
@@ -81,6 +85,14 @@ jobs:
           cargo test --release --manifest-path rust/threenet-core/Cargo.toml --test debug_views -- --test-threads=1
           cargo test --release --manifest-path rust/threenet-core/Cargo.toml --test sky -- --test-threads=1
           cargo test --release --manifest-path rust/threenet-core/Cargo.toml --test effects -- --test-threads=1
+
+      - name: Oldest glibc that can load the library
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          newest=$(objdump -T rust/target/release/${{ matrix.lib }} | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "needs $newest"
+          [ "$(printf '%s\n' "$newest" GLIBC_2.39 | sort -V | tail -1)" = GLIBC_2.39 ]
 
       - name: Make the dylib relocatable
         # rustc leaves the build path as the install name, so anything linking

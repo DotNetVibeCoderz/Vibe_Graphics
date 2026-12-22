@@ -3,6 +3,12 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
+## 2026-12-22 - 0.14.1: Linux before Ubuntu 26.04
+
+- **Fixed: the Linux library only loaded on Ubuntu 26.04 and its like.** It was linked on `ubuntu-latest`, which had moved
+  to glibc 2.43. It is now built on Ubuntu 24.04 and needs glibc 2.39; CI fails when that number rises. The packages from
+  at least 0.12.3 up to 0.14.0 have the problem. Nothing else changed.
+
 ## 2026-12-22 - 0.14.0: open water, and cheaper crowds
 
 Asked for by Indo Wild Water, a surfing and rafting game: water that can be ridden, not only looked at.
