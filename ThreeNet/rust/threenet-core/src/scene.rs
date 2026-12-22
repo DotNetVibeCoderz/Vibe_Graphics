@@ -762,7 +762,7 @@ impl Scene {
         let Some(existing) = self.shaders.get_mut(id) else {
             return false;
         };
-        shader.version = existing.version.wrapping_add(1).max(1);
+        shader.version = crate::next_resource_version();
         *existing = shader;
         true
     }

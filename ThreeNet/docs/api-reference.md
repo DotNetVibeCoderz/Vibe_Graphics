@@ -32,7 +32,7 @@ lights face -Z.
 
 ## Node
 
-`Name`, `Position`, `Rotation` (Quaternion), `EulerAngles` (YXZ), `Scale`, `Visible` (set), `Layers` (set),
+`Name`, `Position`, `Rotation` (Quaternion), `EulerAngles` (YXZ), `Scale`, `Visible`, `Layers` (set),
 `Tag`, `Light` (set), `Camera`, `Parent`, `Children`, `WorldMatrix`, `WorldPosition`,
 `CreateChild`, `AttachMesh`, `DetachMesh`, `SetTransform`, `LookAt(target, up?)`, `Translate`, `Rotate`, `Remove`,
 `Geometry`, `Material`, `MorphWeightCount`, `SetMorphWeight(i, w)`, `SetMorphWeights(weights)`, `GetMorphWeights()`.
@@ -126,6 +126,7 @@ lights face -Z.
 | `BakeLightProbe(scene, position)` | The same six frames projected onto spherical harmonics, giving a `LightProbe` of directional ambient light. Offscreen and square renderers only |
 | `Resize(width, height)`, `Options`, `Width`, `Height`, `AspectRatio` | Target |
 | `ReadPixels()`, `ReadPixels(Span<byte>)`, `PixelBufferSize` | Offscreen readback |
+| `ReadPixelsPipelined(Span<byte>)` | The frame before the last one, without waiting for the GPU |
 | `Stats` (`FrameStats`), `AdapterName`, `IsOffscreen` | Diagnostics |
 
 `RendererOptions`: `Width`, `Height`, `VSync`, `MsaaSamples`, `Exposure`, `ToneMapping`, `Bloom`,
@@ -193,6 +194,7 @@ floor.CastShadow = false;      // receives only
 ## ThreeNet.Avalonia
 
 - `ThreeNetView` (Control): `Scene`, `Camera`, `IsRendering`, `RenderScale`, `MaxFramesPerSecond`,
+  `PipelinedReadback` (one frame later on screen, no wait for the GPU),
   `RendererOptions`, `Renderer`, `Stats`; events `RendererCreated`, `Frame`, `RenderFailed`;
   `RenderFrame()`, `CaptureFrame()`.
 - `OrbitController`: `Target`, `Distance`, `Yaw`, `Pitch`, speeds, `EnableRotate/Pan/Zoom`, `AutoRotate`,
@@ -248,6 +250,25 @@ Beyond `CreatePlane/Box/Sphere/Cylinder/Cone/Torus/GridGeometry`:
   `SampleNormal`, `CreateTexture`, `Upload`, `Cells`; `Speed`, `Damping`, `StepRate`, `RainRate`, `Center`.
 - `WaterSurface`: `Simulation`, `Node`, `Material`, `FloorShader`, `Style` (`WaterStyle.Pool/Lake/Ocean`),
   `SunDirection`, `AddFloor(options)`, `Splash`, `HeightAt`, `NormalAt`, `Update(dt)`.
+- `OceanWaves`: `FromWind(swellDirection, swellHeight, swellLength, windDirection, windSpeed, seed, trains)`,
+  `Trains` (`WaveTrain`, up to `MaxTrains`), `Strength`, `Time`, `Advance(dt)`, `HeightAt`, `NormalAt`, `Sample`.
+- `OceanSurface`: `Waves`, `Style` (`OpenWaterStyle.TropicalSea/MountainRiver/MuddyRiver/BlackWater`),
+  `BottomDepth`, `Interaction`, `HeightAt`, `SetOpening(min, max)`, `Update(dt, viewer, focus)`, `Node`, `Material`.
+- `BreakingWave`: `Height`, `NominalHeight`, `CrestZ`, `BreakX`, `Peel`, `PhaseLength`, `ShoulderFade`, `Level`,
+  `WindowMin`, `WindowMax`, `Sea`; `PhaseAt(x)`, `HeightAlong(x)`, `Evaluate(x, index)` (`WavePoint`: `Position`,
+  `Along`, `Down`, `Normal`), `PointAt`, `IndexUnder(x, z)`, `Profile`; `CrestIndex`, `LipIndex`, `CeilingIndex`,
+  `TroughIndex`. `BreakingWaveSurface`: `Wave`, `FaceSpeed`, `SetVisible`, `Update()` (before the sea's).
+- `lean: true` on `OceanSurface` and `FlowSurface` draws with `EffectShaders.Lean`: same waves, fewer layers.
+- `FlowSurface(scene, sections, rowSpacing, flow, ...)`: `RiverSection`, `FlowCell(Foam, Speed, Waves, Depth)`,
+  `Style`, `Opacity`, `Length`, `Interaction`, `Sample(along, across)`, `WaveHeight(along, across)`,
+  `Ripple(across, along, time)`, `Update(dt, focus)`.
+- `WaterInteraction`: `Push`, `AddFoam`, `HeightAt`, `FoamAt`, `Follow`, `Clear`, `Drift`, `WaveSpeed`, `Damping`,
+  `FoamLife`. `WaterAtlas`: the texture that carries waves, wake and flow map to the shaders.
+- `WaterDetail`: `Build(size, foam)`, `Create(scene, size)`, `Create(scene, size, pixels)`, both with `anisotropy`. `WaterFloor`: `Slope`,
+  `Depth`, `Shallowest`, `Deepest`, `Sand`, `Rock`, `Visibility`, `WaterFloor.Reef`; used by `OceanSurface.Floor` and
+  `FlowSurface.Bed`.
+- `SkyBaker`: `Apply(scene, SkyRecipe, width, intensity)`, `Paint(recipe, width)`; `SkyRecipe.Tropical` or your own
+  sun, gradient, cloud cover and stars.
 - `FireEffect`: `Node`, `Material`, `Style` (`FireStyle.Campfire/Torch/Candle/Magic`), `Size`, `Flicker`,
   `Update(dt)`.
 - `CloudLayer`: `Node`, `Material`, `Radius`, `Altitude`, `Wind`, `SunDirection`, `Style`

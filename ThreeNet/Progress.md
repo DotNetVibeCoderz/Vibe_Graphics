@@ -3,6 +3,49 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
+## 2026-12-22 - 0.14.0: open water, and cheaper crowds
+
+Asked for by Indo Wild Water, a surfing and rafting game: water that can be ridden, not only looked at.
+
+- **Open sea** (`OceanWaves`, `OceanSurface`). Peaked wave trains (`exp(s(sin θ - 1))`, mean removed) on a grid that
+  follows the camera. Height, slope and normal come out the same in C# and WGSL.
+- **Breaking wave** (`BreakingWave`, `BreakingWaveSurface`). A sixteen point profile swept along the crest and
+  blended through its life from hill to barrel to whitewater, so it overhangs, which a height field cannot.
+  The sea opens where the wave stands.
+- **Rivers** (`FlowSurface`). A ribbon through cross sections with a flow map; patterns drift with the current and
+  standing waves stay put.
+- **`WaterInteraction`**: wake, splash and foam in a patch that scrolls with the player without dragging the foam along.
+- **`SkyBaker`**: a painted sky for background, reflections and ambient light.
+- **Skinning in one compute pass.** Every skinned mesh used to open a pass of its own, which cost a crowd more in the
+  driver than the skinning. Hidden skinned meshes are skipped on both the GPU and the CPU path and catch up when shown.
+- **`WaterDetail`**: ripples from a wind spectrum (FFT), caustics and foam in one tiling texture. The sea, the wave and
+  the river read it instead of stacking noise, which looks far better and costs less on an integrated GPU.
+- **`WaterFloor`**: reef, sand or river stones seen through the water (`OceanSurface.Floor`, `FlowSurface.Bed`).
+- **`Renderer.ReadPixelsPipelined`** and **`ThreeNetView.PipelinedReadback`**: a frame is read while the next one is
+  drawn. On an Intel UHD 620 a raft race went from 25.6 to 45.6 fps at the same resolution. Off by default: the picture
+  is one frame older.
+- **`Node.Visible`** can be read (`tn_node_get_visible`).
+- **Fixed: a scene could be drawn with another scene's shader.** Pipelines were cached by shader id and version, ids
+  restart in every scene and every new shader was version 1. Versions are now unique in the process, and pipelines are
+  cached by source text (the 32 used last), so scenes that share a shader also share its pipelines.
+- **Memory**: GPU memory is taken in blocks of 16 to 128 MB instead of 256 MB. A game level went from 512 to 235 MB.
+- **Fixed: sound on Android.** Opening an `AudioEngine` in a .NET app ended the process, because nobody had given cpal the
+  application context. `ThreeNetRuntime.UseAndroidContext` does; without it the constructor throws instead.
+- **Faster on tiled GPUs (phones).** `discard` is compiled in only for materials with `AlphaMode.Mask`, so everything
+  else keeps early depth testing, and a custom shader gets the extended lobes (clearcoat, sheen, anisotropy,
+  transmission, iridescence) only if it mentions them. On a Mali-G51 an ocean scene went from 100 to 53 ms per frame.
+- **`EffectShaders.Lean`**, and `lean: true` on `OceanSurface` and `FlowSurface`: the same waves with fewer layers of
+  ripples and foam. `WaterDetail.Create` takes an `anisotropy`.
+- **Fixed: `ThreeNetView` could starve input.** When a frame took longer than a refresh, touches and keys waited in the
+  queue for ever. The next frame is now asked for at input priority.
+- **ABI 37**: `tn_renderer_read_pixels_pipelined`, `tn_node_get_visible`, `tn_android_set_context`.
+- Tests: `OpenWaterTests` (CPU against GPU for sea and river, slopes against finite differences, wake, barrel roof,
+  the seam between wave and sea in height and in brightness).
+
+Honest notes: one breaking wave per sea, no refraction of things under water, and the wave is a blend of poses rather than a fluid.
+Checked on Windows with an Intel UHD 620 and on one Android tablet (Mali-G51), where a river scene still takes about
+135 ms at 518x324: too slow to play well.
+
 ## 2026-12-10 - 0.13.1: complete runtimes
 
 - 0.13.0 on NuGet shipped without the osx-x64 binary: the Intel-Mac CI job was cancelled before it started and the pack step only warned.

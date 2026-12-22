@@ -58,6 +58,12 @@ impl std::fmt::Debug for GpuSkinning {
 
 const KERNEL: &str = include_str!("../shaders/skinning.wgsl");
 
+/// One mesh's share of the skinning pass.
+pub struct SkinDispatch {
+    bind_group: wgpu::BindGroup,
+    workgroups: u32,
+}
+
 impl GpuSkinning {
     pub fn new(device: &wgpu::Device) -> Self {
         let storage = |binding: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
@@ -203,13 +209,14 @@ impl GpuSkinning {
         true
     }
 
-    /// Deforms one mesh into `target`, which is its own vertex buffer.
+    /// Uploads what one mesh needs and returns its share of the skinning pass:
+    /// what to bind, and how many workgroups to run. `target` is the mesh's own
+    /// vertex buffer.
     #[allow(clippy::too_many_arguments)]
-    pub fn dispatch(
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
         scene: u64,
         node: crate::scene::NodeId,
         geometry: GeometryId,
@@ -219,21 +226,17 @@ impl GpuSkinning {
         version: u32,
         matrices: &[Mat4],
         target: &wgpu::Buffer,
-    ) -> bool {
+    ) -> Option<SkinDispatch> {
         if !self.ensure_inputs(device, queue, scene, geometry, bind_pose, joints, weights, version) {
-            return false;
+            return None;
         }
         if !self.ensure_matrices(device, queue, scene, node, matrices) {
-            return false;
+            return None;
         }
 
         let (count, bind_group) = {
-            let Some(inputs) = self.inputs.get(&(scene, geometry)) else {
-                return false;
-            };
-            let Some(joint_buffer) = self.matrices.get(&(scene, node)) else {
-                return false;
-            };
+            let inputs = self.inputs.get(&(scene, geometry))?;
+            let joint_buffer = self.matrices.get(&(scene, node))?;
             if let Some(cached) = self.bind_groups.get(&(scene, node))
                 && cached.geometry == geometry
                 && cached.version == inputs.version
@@ -282,14 +285,32 @@ impl GpuSkinning {
             }
         };
 
+        Some(SkinDispatch {
+            bind_group,
+            workgroups: count.div_ceil(64),
+        })
+    }
+
+    /// Runs everything that was prepared, in a single pass. A pass per mesh
+    /// costs a crowd more time in the driver than the skinning itself takes.
+    pub fn run(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        work: &[SkinDispatch],
+    ) {
+        if work.is_empty() {
+            return;
+        }
         let pipeline = self.pipeline(device).clone();
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("threenet.pass.skinning"),
             timestamp_writes: None,
         });
         pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
-        pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
-        true
+        for item in work {
+            pass.set_bind_group(0, &item.bind_group, &[]);
+            pass.dispatch_workgroups(item.workgroups, 1, 1);
+        }
     }
 }

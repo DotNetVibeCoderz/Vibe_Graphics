@@ -849,6 +849,17 @@ pub extern "C" fn tn_init_logging(level: u32) {
     let _ = env_logger::Builder::new().filter_level(filter).try_init();
 }
 
+/// Hands over the Java VM and a global reference to the application context, which audio output needs on
+/// Android. Returns 1 when they were taken, 0 elsewhere.
+///
+/// # Safety
+///
+/// See [`crate::android::set_context`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_android_set_context(java_vm: *mut std::ffi::c_void, context: *mut std::ffi::c_void) -> i32 {
+    unsafe { crate::android::set_context(java_vm, context) as i32 }
+}
+
 /// Copies the last error message of the calling thread into `buffer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tn_last_error_message(buffer: *mut c_char, capacity: i32) -> i32 {
@@ -1129,6 +1140,19 @@ pub unsafe extern "C" fn tn_node_look_at(
 pub unsafe extern "C" fn tn_node_set_visible(scene: *mut Scene, node: u32, visible: i32) -> i32 {
     let scene = scene_ref!(scene);
     node_mut!(scene, node).visible = visible != 0;
+    status::OK
+}
+
+/// The node's own switch: 1 also for a visible node under a hidden parent.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_get_visible(scene: *mut Scene, node: u32, out: *mut i32) -> i32 {
+    let scene = scene_ref!(scene);
+    if out.is_null() {
+        set_last_error("output pointer is null");
+        return status::NULL_POINTER;
+    }
+    let visible = node_mut!(scene, node).visible;
+    unsafe { *out = visible as i32 };
     status::OK
 }
 
@@ -2675,6 +2699,30 @@ pub unsafe extern "C" fn tn_renderer_read_pixels(
             unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), buffer, pixels.len()) };
             pixels.len() as i32
         }
+        Err(error) => fail(error),
+    }
+}
+
+/// Like `tn_renderer_read_pixels`, but one frame behind, so that the caller
+/// does not wait for the frame it has just submitted.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_renderer_read_pixels_pipelined(
+    renderer: *mut Renderer,
+    buffer: *mut u8,
+    capacity: u32,
+) -> i32 {
+    let renderer = renderer_ref!(renderer);
+    let required = renderer.width() * renderer.height() * 4;
+    if buffer.is_null() {
+        return required as i32;
+    }
+    if capacity < required {
+        set_last_error("pixel buffer is too small");
+        return status::BUFFER_TOO_SMALL;
+    }
+    let destination = unsafe { std::slice::from_raw_parts_mut(buffer, required as usize) };
+    match renderer.read_pixels_pipelined(destination) {
+        Ok(written) => written as i32,
         Err(error) => fail(error),
     }
 }

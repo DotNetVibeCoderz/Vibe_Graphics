@@ -621,6 +621,10 @@ impl AudioEngine {
     #[cfg(feature = "audio-output")]
     pub fn new() -> Result<Self> {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        #[cfg(target_os = "android")]
+        if !crate::android::has_context() {
+            return Err(Error::Asset("audio on Android needs the application context: call ThreeNetRuntime.UseAndroidContext first".into()));
+        }
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or_else(|| Error::Asset("no audio output device".into()))?;
         let supported = device.default_output_config().map_err(|e| Error::Asset(format!("audio config: {e}")))?;

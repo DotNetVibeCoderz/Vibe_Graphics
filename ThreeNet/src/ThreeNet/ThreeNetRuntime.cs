@@ -7,7 +7,7 @@ namespace ThreeNet;
 public static class ThreeNetRuntime
 {
     /// <summary>ABI revision the managed bindings were generated against.</summary>
-    public const uint ExpectedAbiVersion = 36;
+    public const uint ExpectedAbiVersion = 37;
 
     /// <summary>Semantic version of the loaded native core.</summary>
     public static unsafe string NativeVersion => NativeError.ReadString((buffer, capacity) =>
@@ -33,6 +33,15 @@ public static class ThreeNetRuntime
 
         NativeMethods.tn_init_logging((uint)logLevel);
     }
+
+    /// <summary>
+    /// Tells the native core which Android application hosts it. Call it once before opening an
+    /// <see cref="AudioEngine"/>; nothing else needs it.
+    /// </summary>
+    /// <param name="javaVm">The Java VM: <c>JniEnvironment.Runtime.InvocationPointer</c>.</param>
+    /// <param name="context">A global reference to the application context, for example from <c>JNIEnv.NewGlobalRef</c>. It must never be freed.</param>
+    /// <returns>True when the core took them; false on every other system.</returns>
+    public static bool UseAndroidContext(nint javaVm, nint context) => NativeMethods.tn_android_set_context(javaVm, context) != 0;
 }
 
 /// <summary>Small helpers that keep sample and application code readable.</summary>

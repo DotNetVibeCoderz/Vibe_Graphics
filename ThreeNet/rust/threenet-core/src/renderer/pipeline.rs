@@ -232,10 +232,14 @@ pub mod features {
     pub const CLIP: u32 = 1 << 4;
     pub const PROBE: u32 = 1 << 5;
     pub const SSAO: u32 = 1 << 6;
+    /// Alpha masking. Its `discard` costs every pixel of the surface the early
+    /// depth test (and hidden surface removal on tiled GPUs), so only materials
+    /// that are masked may carry it.
+    pub const MASK: u32 = 1 << 7;
     /// The bits that depend on the frame rather than on the material.
     pub const FRAME: u32 = IBL | DEBUG | SHADOWS | CLIP | PROBE | SSAO;
 
-    const SWITCHES: [(&str, u32); 7] = [
+    const SWITCHES: [(&str, u32); 8] = [
         ("TN_EXTENDED", EXTENDED),
         ("TN_IBL", IBL),
         ("TN_DEBUG", DEBUG),
@@ -243,6 +247,7 @@ pub mod features {
         ("TN_CLIP", CLIP),
         ("TN_PROBE", PROBE),
         ("TN_SSAO", SSAO),
+        ("TN_MASK", MASK),
     ];
 
     /// Switches off, in composed shader source, every feature missing from
@@ -298,8 +303,8 @@ impl PipelineKey {
         };
         let shader_id = if shader.is_some() { material.shader.unwrap_or(0) } else { 0 };
         // A custom surface hook can switch any extended lobe on by itself, so
-        // it always keeps them.
-        let extended = shader.is_some()
+        // one that names them keeps them.
+        let extended = shader.is_some_and(CustomShader::uses_extended_lobes)
             || material.clearcoat > 0.0
             || material.sheen.max_element() > 0.0
             || material.transmission > 0.0
@@ -320,7 +325,8 @@ impl PipelineKey {
             shader: shader_id,
             shader_version: shader.map_or(0, CustomShader::version),
             instanced: false,
-            features: if extended { features::EXTENDED } else { 0 },
+            features: if extended { features::EXTENDED } else { 0 }
+                | if material.alpha_mode == crate::material::AlphaMode::Mask { features::MASK } else { 0 },
         }
     }
 
@@ -334,11 +340,31 @@ impl PipelineKey {
     }
 }
 
+/// How many different custom shaders keep their pipelines. More than any scene
+/// uses; the limit is for editors, where every keystroke is a new shader.
+const MAX_SOURCES: usize = 32;
+
+#[derive(Debug)]
+struct Source {
+    number: u32,
+    /// When a scene last brought it along.
+    used: u64,
+}
+
 #[derive(Debug)]
 pub struct PipelineCache {
     pipeline_layout: wgpu::PipelineLayout,
-    modules: HashMap<(u32, u32, PipelinePass, u32), wgpu::ShaderModule>,
+    modules: HashMap<(u32, PipelinePass, u32), wgpu::ShaderModule>,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
+    /// Custom shaders by what they say, numbered from 1. Two scenes that bring
+    /// the same source share its pipelines, so loading a level again compiles
+    /// nothing. At most [`MAX_SOURCES`] are kept, the latest used ones.
+    sources: HashMap<String, Source>,
+    /// Which source a shader version stands for. Versions are unique in the
+    /// process; ids are not, every scene starts counting at 1.
+    known: HashMap<u32, u32>,
+    clock: u64,
+    next_source: u32,
     polygon_mode_line: bool,
 }
 
@@ -357,12 +383,50 @@ impl PipelineCache {
             pipeline_layout,
             modules: HashMap::new(),
             pipelines: HashMap::new(),
+            sources: HashMap::new(),
+            known: HashMap::new(),
+            clock: 0,
+            next_source: 1,
             polygon_mode_line,
         }
     }
 
+    /// Number of pipelines compiled so far and still kept.
+    pub fn len(&self) -> usize {
+        self.pipelines.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pipelines.is_empty()
+    }
+
     pub fn clear(&mut self) {
         self.pipelines.clear();
+    }
+
+    fn source_of(&mut self, version: u32, hooks: &str) -> u32 {
+        if let Some(number) = self.known.get(&version) {
+            return *number;
+        }
+        self.clock += 1;
+        if let Some(source) = self.sources.get_mut(hooks) {
+            source.used = self.clock;
+            self.known.insert(version, source.number);
+            return source.number;
+        }
+        if self.sources.len() >= MAX_SOURCES
+            && let Some(oldest) = self.sources.values().min_by_key(|source| source.used).map(|s| s.number)
+        {
+            self.sources.retain(|_, source| source.number != oldest);
+            self.known.retain(|_, number| *number != oldest);
+            self.modules.retain(|(number, ..), _| *number != oldest);
+            self.pipelines.retain(|key, _| key.shader != oldest);
+        }
+        let number = self.next_source;
+        self.next_source += 1;
+        self.sources.insert(hooks.to_owned(), Source { number, used: self.clock });
+        self.known.insert(version, number);
+        number
     }
 
     /// Returns (and builds on first use) the pipeline for `key`. `shader` must be
@@ -370,10 +434,15 @@ impl PipelineCache {
     pub fn get(
         &mut self,
         device: &wgpu::Device,
-        key: PipelineKey,
+        mut key: PipelineKey,
         shader: Option<&CustomShader>,
     ) -> &wgpu::RenderPipeline {
-        let module_key = (key.shader, key.shader_version, key.pass, key.features);
+        if let Some(shader) = shader {
+            // From here on the key names the source, not the scene's shader.
+            key.shader = self.source_of(key.shader_version, &shader.hooks);
+            key.shader_version = 0;
+        }
+        let module_key = (key.shader, key.pass, key.features);
         if !self.modules.contains_key(&module_key) {
             let pass = match key.pass {
                 PipelinePass::Forward => ShaderPass::Forward,
@@ -388,11 +457,6 @@ impl PipelineCache {
                 }),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             });
-            // Old versions of an edited custom shader are dropped.
-            self.modules
-                .retain(|(id, version, _, _), _| *id != key.shader || *version == key.shader_version);
-            self.pipelines
-                .retain(|k, _| k.shader != key.shader || k.shader_version == key.shader_version);
             self.modules.insert(module_key, module);
         }
 

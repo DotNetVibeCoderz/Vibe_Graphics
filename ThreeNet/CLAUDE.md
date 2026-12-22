@@ -59,6 +59,9 @@ dotnet run --project apps/HomeComplexCad         # add `-- --location "Ruang Tam
   equation height field published as an `Rgba32Float` texture), `WaterSurface` (mesh + material + caustics
   floor), `FireEffect` (ray marched volume), `ParticleEffect` (CPU sprites), and `EffectShaders` (the WGSL).
   See `docs/effects.md`.
+  Open water (`OceanWaves`, `OceanSurface`, `BreakingWave`, `FlowSurface`) must give the same height in C# and in
+  `EffectShaders.OpenWater.cs`; `OpenWaterTests` compares the two on the GPU. The ocean shader and the flat part of
+  the breaking wave shader are twins: a change to one that misses the other shows as a seam in the sea.
 - `src/ThreeNet.Avalonia`: `ThreeNetView` renders offscreen (BGRA) and blits to a `WriteableBitmap`;
   `OrbitController`.
 - `samples/ThreeNet.Samples.MotoCross` and `apps/HomeComplexCad`: larger showcase apps; Rodin generated GLBs live

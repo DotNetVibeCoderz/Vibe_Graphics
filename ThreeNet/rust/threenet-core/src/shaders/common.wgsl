@@ -36,6 +36,7 @@ const TN_SHADOWS: bool = true;  // shadow map lookups
 const TN_CLIP: bool = true;     // clipping planes
 const TN_PROBE: bool = true;    // spherical harmonic light probe
 const TN_SSAO: bool = true;     // screen space ambient occlusion
+const TN_MASK: bool = true;     // alpha masking; a shader that may discard loses the early depth test
 
 struct Frame {
     view: mat4x4<f32>,

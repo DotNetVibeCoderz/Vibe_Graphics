@@ -73,9 +73,18 @@ public sealed class Node : IEquatable<Node>
         set => NativeError.Check(NativeMethods.tn_node_set_scale(Scene.Handle, Id, value));
     }
 
-    /// <summary>Hides the node and its subtree when false.</summary>
+    /// <summary>
+    /// Hides the node and its subtree when false. This is the node's own switch: it stays true for a node whose
+    /// parent is hidden.
+    /// </summary>
     public bool Visible
     {
+        get
+        {
+            NativeError.Check(NativeMethods.tn_node_get_visible(Scene.Handle, Id, out int visible));
+            return visible != 0;
+        }
+
         set => NativeError.Check(NativeMethods.tn_node_set_visible(Scene.Handle, Id, value ? 1 : 0));
     }
 

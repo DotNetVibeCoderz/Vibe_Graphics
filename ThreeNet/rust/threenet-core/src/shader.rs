@@ -103,7 +103,13 @@ pub struct CustomShader {
     /// WGSL hook functions (translated when the source is GLSL).
     pub hooks: String,
     pub(crate) version: u32,
+    extended: bool,
 }
+
+/// How a hook can reach the lobes that `TN_EXTENDED` switches: by the name of a
+/// field, or by building a whole `Surface` itself.
+const EXTENDED_NAMES: [&str; 7] =
+    [".clearcoat", ".sheen", ".anisotropy", ".tangent", ".transmission", ".iridescence", "Surface("];
 
 impl CustomShader {
     /// Translates (if needed) and validates the hooks against both passes.
@@ -121,18 +127,29 @@ impl CustomShader {
         for pass in [ShaderPass::Forward, ShaderPass::DeferredGBuffer] {
             validate(&compose(pass, Some(&hooks)))?;
         }
+        let extended = EXTENDED_NAMES.iter().any(|name| hooks.contains(name));
         Ok(Self {
             name: name.into(),
             language,
             source,
+            extended,
             hooks,
-            version: 1,
+            // Every scene numbers its shaders from 1, so the id alone does not
+            // tell two of them apart on a renderer that shows both scenes.
+            version: crate::next_resource_version(),
         })
     }
 
     #[inline]
     pub fn version(&self) -> u32 {
         self.version
+    }
+
+    /// True when the hooks may set clearcoat, sheen, anisotropy, iridescence or
+    /// transmission. The rest get a shader without them, a good deal smaller.
+    #[inline]
+    pub fn uses_extended_lobes(&self) -> bool {
+        self.extended
     }
 }
 

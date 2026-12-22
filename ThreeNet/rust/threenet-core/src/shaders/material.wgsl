@@ -303,7 +303,7 @@ fn material_surface(input: VertexOutput, front_facing: bool) -> Surface {
     surface.roughness = clamp(surface.roughness, 0.015, 1.0);
     surface.metallic = clamp(surface.metallic, 0.0, 1.0);
 
-    if (material.specular.w == ALPHA_MASK && surface.alpha < material.params1.z) {
+    if (TN_MASK && material.specular.w == ALPHA_MASK && surface.alpha < material.params1.z) {
         discard;
     }
     return surface;

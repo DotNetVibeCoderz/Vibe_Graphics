@@ -25,6 +25,9 @@ internal static unsafe partial class NativeMethods
     internal static partial void tn_init_logging(uint level);
 
     [LibraryImport(Library)]
+    internal static partial int tn_android_set_context(nint javaVm, nint context);
+
+    [LibraryImport(Library)]
     internal static partial int tn_last_error_message(byte* buffer, int capacity);
 
     // --------------------------------------------------------------- scene
@@ -90,6 +93,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library)]
     internal static partial int tn_node_set_visible(nint scene, uint node, int visible);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_get_visible(nint scene, uint node, out int visible);
 
     [LibraryImport(Library)]
     internal static partial int tn_node_set_layers(nint scene, uint node, uint layers);
@@ -628,6 +634,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library)]
     internal static partial int tn_renderer_read_pixels(nint renderer, byte* buffer, uint capacity);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_renderer_read_pixels_pipelined(nint renderer, byte* buffer, uint capacity);
 
     [LibraryImport(Library)]
     internal static partial int tn_renderer_get_stats(nint renderer, out NativeFrameStats stats);

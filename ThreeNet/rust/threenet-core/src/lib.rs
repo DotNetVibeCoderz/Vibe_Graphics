@@ -6,6 +6,7 @@
 //!
 //! Made by Gravicode Studios - led by Kang Fadhil.
 
+pub mod android;
 pub mod animation;
 pub mod audio;
 pub mod archives;
@@ -60,7 +61,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// ABI revision of the exported C surface. Bumped whenever an exported symbol
 /// changes shape; the managed side refuses to load a mismatching binary.
-pub const ABI_VERSION: u32 = 36;
+pub const ABI_VERSION: u32 = 37;
 
 /// Returns a process wide unique, non zero version stamp for geometry, material and texture data.
 ///

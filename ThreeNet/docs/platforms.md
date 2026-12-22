@@ -59,6 +59,12 @@ using Renderer renderer = Renderer.CreateForAndroid(window, RendererOptions.Defa
 });
 ```
 
+Sound needs the application's context. Hand it over once, before the first `AudioEngine`; without it, opening one throws:
+
+```csharp
+ThreeNetRuntime.UseAndroidContext(Java.Interop.JniEnvironment.Runtime.InvocationPointer, JNIEnv.NewGlobalRef(ApplicationContext!.Handle));
+```
+
 The caller keeps the window: release it with `ANativeWindow_release` only after the renderer is disposed, and
 tear the renderer down in `SurfaceDestroyed` before the surface goes away. Rendering runs on its own thread;
 `Resize` follows `SurfaceChanged`.

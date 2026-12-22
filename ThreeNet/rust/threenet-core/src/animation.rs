@@ -446,6 +446,8 @@ impl Scene {
                 }
                 Some((id, mesh.geometry, mesh.skin?))
             })
+            // A hidden mesh keeps its last pose until it is shown again.
+            .filter(|(id, _, _)| self.is_visible_in_hierarchy(*id))
             .collect();
 
         for (node_id, geometry_id, skin_id) in skinned {

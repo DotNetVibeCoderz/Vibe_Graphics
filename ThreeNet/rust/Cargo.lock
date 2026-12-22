@@ -2997,7 +2997,7 @@ dependencies = [
 
 [[package]]
 name = "threenet-core"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "ab_glyph",
  "ash",
@@ -3014,6 +3014,7 @@ dependencies = [
  "meshopt",
  "miniz_oxide 0.8.9",
  "naga",
+ "ndk-context",
  "openxr",
  "pollster",
  "quick-xml 0.37.5",

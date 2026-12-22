@@ -4,8 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 
 namespace ThreeNet.Avalonia;
@@ -54,11 +54,13 @@ public class ThreeNetView : Control
             nameof(RendererOptions),
             defaultValue: RendererOptions.Default with { BgraOutput = true, VSync = false });
 
-    // Background priority: the loop renders on the UI thread, so at Render priority a frame that takes longer
-    // than the tick interval keeps the timer permanently due and starves Avalonia's own layout and
-    // composition passes - the window stops repainting while the UI thread still runs.
-    private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
+    // The loop is driven by the display refresh (TopLevel.RequestAnimationFrame), not by a DispatcherTimer.
+    // A timer ticks on the operating system timer grid (15.6 ms on Windows by default), which rounds every
+    // frame up to a multiple of it: a 20 ms frame is shown every 31 ms. Animation frame callbacks run inside
+    // Avalonia's own render tick, ahead of layout and composition, so a slow frame cannot starve them either.
     private readonly Stopwatch _clock = new();
+    private bool _loopScheduled;
+    private TimeSpan _lastLoopFrame;
     private Renderer? _renderer;
     private WriteableBitmap? _bitmap;      // front: what Render draws
     private WriteableBitmap? _backBitmap;  // back: the next frame is read into this one, then they swap
@@ -69,7 +71,6 @@ public class ThreeNetView : Control
 
     public ThreeNetView()
     {
-        _timer.Tick += (_, _) => RenderFrame();
         ClipToBounds = true;
         Focusable = true;
     }
@@ -105,7 +106,10 @@ public class ThreeNetView : Control
         set => SetValue(RenderScaleProperty, value);
     }
 
-    /// <summary>Upper bound for the render loop; the GPU may still be slower.</summary>
+    /// <summary>
+    /// Upper bound for the render loop. The loop follows the display refresh, so the
+    /// frame rate is the refresh rate divided by a whole number; the GPU may still be slower.
+    /// </summary>
     public int MaxFramesPerSecond
     {
         get => GetValue(MaxFramesPerSecondProperty);
@@ -126,6 +130,13 @@ public class ThreeNetView : Control
     /// attached to this view do not react to it.
     /// </summary>
     public InteractionManager? Interaction { get; private set; }
+
+    /// <summary>
+    /// Shows each frame one refresh later and in return lets the CPU prepare the next while the GPU draws. Worth it
+    /// for anything that moves all the time; leave it off for a view that renders on demand, or it shows the
+    /// picture before the last.
+    /// </summary>
+    public bool PipelinedReadback { get; set; }
 
     /// <summary>Set to false to stop feeding pointer input to <see cref="Interaction"/>.</summary>
     public bool EnableInteraction { get; set; } = true;
@@ -150,13 +161,12 @@ public class ThreeNetView : Control
         base.OnAttachedToVisualTree(e);
         _clock.Restart();
         _lastFrame = TimeSpan.Zero;
-        UpdateTimerState();
+        UpdateLoopState();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        _timer.Stop();
         _clock.Stop();
         DisposeGpuResources();
     }
@@ -242,16 +252,18 @@ public class ThreeNetView : Control
 
         if (change.Property == IsRenderingProperty)
         {
-            UpdateTimerState();
+            UpdateLoopState();
         }
-        else if (change.Property == MaxFramesPerSecondProperty)
+        else if (change.Property == RendererOptionsProperty)
         {
-            ApplyInterval();
-        }
-        else if (change.Property == RendererOptionsProperty || change.Property == RenderScaleProperty)
-        {
-            // Both change how the target is allocated, so rebuild it.
+            // The options are fixed when the renderer is created, so rebuild it.
             DisposeGpuResources();
+            InvalidateVisual();
+        }
+        else if (change.Property == RenderScaleProperty)
+        {
+            // Only the target size changes; the next frame resizes it. Keeping the renderer makes the
+            // scale cheap enough to adjust while running (dynamic resolution).
             InvalidateVisual();
         }
         else if (change.Property == SceneProperty)
@@ -259,32 +271,52 @@ public class ThreeNetView : Control
             _failure = null;
             Interaction = Scene is { } scene ? new InteractionManager(scene, Camera) : null;
             InvalidateVisual();
+            UpdateLoopState();
         }
     }
 
-    private void UpdateTimerState()
+    private void UpdateLoopState()
     {
-        ApplyInterval();
-        if (IsRendering && IsAttachedToVisualTree())
+        if (!IsRendering || _loopScheduled || TopLevel.GetTopLevel(this) is not { } top)
         {
-            _timer.Start();
+            return;
         }
-        else
+
+        _loopScheduled = true;
+        top.RequestAnimationFrame(OnAnimationFrame);
+    }
+
+    private void OnAnimationFrame(TimeSpan time)
+    {
+        _loopScheduled = false;
+        if (!IsRendering || !IsAttachedToVisualTree() || _failure is not null)
         {
-            _timer.Stop();
+            return;
         }
+
+        // Ask for the next refresh before doing the work, so a frame that finishes in time is not made to
+        // wait an extra refresh for its successor to be scheduled. Asked for at input priority: a frame that
+        // takes longer than a refresh would otherwise find its successor already waiting, and the dispatcher
+        // would go from one to the next without ever letting the platform deliver a touch or a key.
+        Dispatcher.UIThread.Post(UpdateLoopState, DispatcherPriority.Input);
+
+        // MaxFramesPerSecond below the refresh rate skips refreshes. The 10% slack keeps a 60 fps cap from
+        // dropping every other frame on a 60 Hz display whose refreshes arrive a hair early.
+        TimeSpan now = _clock.Elapsed;
+        double interval = 1.0 / Math.Clamp(MaxFramesPerSecond, 1, 240);
+        if (_lastLoopFrame != TimeSpan.Zero && (now - _lastLoopFrame).TotalSeconds < interval * 0.9)
+        {
+            return;
+        }
+
+        _lastLoopFrame = now;
+        RenderFrame();
     }
 
     private bool IsAttachedToVisualTree() => TopLevel.GetTopLevel(this) is not null;
 
     /// <summary>Device pixels per logical pixel for the window hosting the view.</summary>
     private double RenderScaling => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-
-    private void ApplyInterval()
-    {
-        int fps = Math.Clamp(MaxFramesPerSecond, 1, 240);
-        _timer.Interval = TimeSpan.FromSeconds(1.0 / fps);
-    }
 
     /// <summary>Renders one frame immediately, outside the loop.</summary>
     public void RenderFrame()
@@ -402,6 +434,18 @@ public class ThreeNetView : Control
         }
     }
 
+    private void Read(Renderer renderer, Span<byte> destination)
+    {
+        if (PipelinedReadback)
+        {
+            renderer.ReadPixelsPipelined(destination);
+        }
+        else
+        {
+            renderer.ReadPixels(destination);
+        }
+    }
+
     private unsafe void CopyToBitmap()
     {
         if (_renderer is null || _backBitmap is null)
@@ -418,12 +462,12 @@ public class ThreeNetView : Control
             {
                 // Tightly packed: read straight into the bitmap memory.
                 Span<byte> destination = new((void*)buffer.Address, rowBytes * _surfaceSize.Height);
-                _renderer.ReadPixels(destination);
+                Read(_renderer, destination);
             }
             else
             {
                 // Padded rows: read once, then copy row by row.
-                _renderer.ReadPixels(_staging);
+                Read(_renderer, _staging);
                 for (int y = 0; y < _surfaceSize.Height; y++)
                 {
                     Span<byte> source = _staging.AsSpan(y * rowBytes, rowBytes);
@@ -439,7 +483,6 @@ public class ThreeNetView : Control
     private void Fail(string message)
     {
         _failure = message;
-        _timer.Stop();
         DisposeGpuResources();
         RenderFailed?.Invoke(this, message);
         InvalidateVisual();

@@ -781,7 +781,17 @@ public sealed class Renderer : IDisposable
     /// Copies the offscreen framebuffer into <paramref name="destination"/> as
     /// tightly packed RGBA8 rows, top row first.
     /// </summary>
-    public unsafe int ReadPixels(Span<byte> destination)
+    public unsafe int ReadPixels(Span<byte> destination) => ReadPixels(destination, false);
+
+    /// <summary>
+    /// Copies the frame <b>before</b> the last one, and starts fetching the last one. The CPU then does not wait
+    /// for a frame the GPU has only just been given, which for a host that shows every frame is most of the cost
+    /// of reading back. Call it once after every <see cref="Render(Scene, Node?)"/>; the first frame, and the first
+    /// after a resize, is returned right away, so there is always a picture.
+    /// </summary>
+    public unsafe int ReadPixelsPipelined(Span<byte> destination) => ReadPixels(destination, true);
+
+    private unsafe int ReadPixels(Span<byte> destination, bool pipelined)
     {
         if (!IsOffscreen)
         {
@@ -796,7 +806,9 @@ public sealed class Renderer : IDisposable
 
         fixed (byte* pointer = destination)
         {
-            int written = NativeMethods.tn_renderer_read_pixels(Handle, pointer, (uint)destination.Length);
+            int written = pipelined
+                ? NativeMethods.tn_renderer_read_pixels_pipelined(Handle, pointer, (uint)destination.Length)
+                : NativeMethods.tn_renderer_read_pixels(Handle, pointer, (uint)destination.Length);
             NativeError.Check(written);
             return written;
         }

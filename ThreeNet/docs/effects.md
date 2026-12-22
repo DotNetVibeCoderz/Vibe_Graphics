@@ -88,6 +88,112 @@ water.Simulation.Damping = 0.9985f;                       // the swell holds lon
 
 ---
 
+## Open water: seas, breaking waves and rivers / Air terbuka: laut, ombak pecah, dan sungai
+
+![A barrel and a rapid](images/open-water.jpg)
+
+`WaterSurface` is a pool: a fixed square with one height per place. These types are for everything larger, and
+they share one rule: **the CPU and the shader evaluate the same water from the same numbers**, so whatever
+floats, floats on what the player sees. The tests compare the two on a real GPU.
+
+`WaterSurface` adalah kolam: kotak tetap dengan satu ketinggian per titik. Tipe-tipe di bawah ini untuk air yang
+lebih luas, dengan satu aturan: **CPU dan shader menghitung air yang sama dari angka yang sama**, sehingga benda
+yang mengapung selalu berada di permukaan yang terlihat.
+
+| Type | What it is for |
+|---|---|
+| `OceanWaves` | Up to 8 peaked wave trains. `FromWind` makes a swell plus wind chop; `HeightAt`, `NormalAt`, `Sample` answer on the CPU |
+| `OceanSurface` | The sea: a grid that follows the camera, fine underfoot and coarse at the horizon |
+| `BreakingWave`, `BreakingWaveSurface` | One wave that stands up, throws a lip and closes: a profile swept along the crest, so it **can** overhang |
+| `FlowSurface` | A river: a ribbon through cross sections, with a flow map for speed, depth, roughness and foam |
+| `WaterInteraction` | The patch around the player that wakes, splashes and foam live in; scrolls with them |
+| `WaterDetail` | One tiling texture with everything too small for the mesh: ripple slopes, caustics, foam |
+| `WaterFloor` | The sand and reef under the sea, or the stones of a river bed, seen through the water |
+| `OpenWaterStyle` | `TropicalSea`, `MountainRiver`, `MuddyRiver`, `BlackWater`, or your own |
+| `SkyBaker` | Paints an equirectangular sky (sun, clouds, stars) for reflections and ambient light in one go |
+
+**The sea**
+
+```csharp
+OceanWaves waves = OceanWaves.FromWind(
+    swellDirection: new Vector2(0.1f, 1f), swellHeight: 0.8f, swellLength: 62f,
+    windDirection: new Vector2(0.7f, 0.6f), windSpeed: 5f);
+OceanSurface sea = new(scene, waves) { Style = OpenWaterStyle.TropicalSea, BottomDepth = 8f };
+
+// Each frame:
+sea.Interaction.Push(boat.X, boat.Z, radius: 0.8f, strength: -1.2f);   // a wake
+sea.Interaction.AddFoam(boat.X, boat.Z, radius: 0.6f, amount: 0.4f);
+sea.Update(deltaSeconds, camera.Position, focus: boat);
+float y = sea.HeightAt(boat.X, boat.Z);
+```
+
+**A wave to ride.** The profile has sixteen control points, from the flat water behind the wave over the crest
+(`CrestIndex`) and the lip (`LipIndex`) to the roof of the barrel (`CeilingIndex`) and the trough
+(`TroughIndex`). A place on the wave is therefore *(distance along the crest, index)* rather than (x, z), and
+`Evaluate` gives the position and both tangents there, under the lip as well.
+
+```csharp
+BreakingWave wave = new() { Height = 3.2f, NominalHeight = 3.2f, Peel = 1f };
+BreakingWaveSurface surface = new(scene, sea, wave);
+
+// Each frame, before sea.Update:
+wave.CrestZ += 6.6f * deltaSeconds;    // the wave comes in
+wave.BreakX += 7.4f * deltaSeconds;    // and breaks along its crest
+surface.Update();
+WavePoint feet = wave.Evaluate(riderAlong, riderIndex);
+board.Position = feet.Position;        // feet.Normal points into the barrel under the lip
+```
+
+`BreakingWaveSurface` cuts an opening into the sea and fills it with its own mesh. The flat parts of that mesh are
+shaded with the sea's own code, so no edge shows; if you change one shader, change the other.
+
+**A river.** `sections` are evenly spaced cross sections; the callback describes the water at a row and a place
+across (-1 to 1).
+
+```csharp
+FlowSurface river = new(scene, sections, rowSpacing: 4f, (row, across) =>
+{
+    bool rapid = row is > 40 and < 60;
+    float middle = 1f - (across * across);
+    return new FlowCell(Foam: rapid ? 0.7f : 0f, Speed: (rapid ? 5f : 2f) * middle, Waves: rapid ? 0.5f : 0.06f, Depth: 2.4f * middle);
+}) { Style = OpenWaterStyle.MountainRiver };
+
+river.Update(deltaSeconds, focus: raft);
+float lift = river.WaveHeight(along, across);    // on top of the channel's own height
+```
+
+**What is too small for the mesh.** Ripples, foam and caustics come from one RGBA texture that every open water
+shader reads as its base colour map. Without one, each surface makes the standard texture. Make it once and share it,
+with your own drawing of foam if you have one (a grey map: how long foam survives at each place):
+
+```csharp
+byte[] pixels = WaterDetail.Build(512, foam);           // slow enough to do once: a wind spectrum by FFT
+Texture detail = WaterDetail.Create(scene, 512, pixels);
+OceanSurface sea = new(scene, waves, detail: detail) { Floor = WaterFloor.Reef };
+```
+
+**The bottom.** `OceanSurface.Floor` and `FlowSurface.Bed` show sand with patches of reef or stone, lit by caustics,
+bent by the ripples and losing red first with depth. It is painted by the water's shader: it hides nothing and
+nothing stands on it.
+
+**Limits.** One breaking wave per sea. The bottom is only that painted floor: a fish or a rock under the surface is
+not refracted. The wave's shape is a set of poses, not a fluid simulation, and rivers do not find their own
+way downhill: the flow map says what the water does.
+
+**On phones** pass `lean: true` to `OceanSurface` or `FlowSurface`, and `anisotropy: 1` to `WaterDetail.Create`: the same
+waves with about half the texture reads. / **Di ponsel**, beri `lean: true` pada `OceanSurface` atau `FlowSurface`, dan
+`anisotropy: 1` pada `WaterDetail.Create`: ombaknya sama, pembacaan teksturnya kira-kira separuh.
+
+**Detail kecil.** Riak, buih, dan kaustik berasal dari satu tekstur RGBA (`WaterDetail`). Buat sekali, lalu pakai
+bersama; peta buih buatan sendiri bisa dimasukkan lewat `Build`. `OceanSurface.Floor` dan `FlowSurface.Bed`
+menampilkan dasar air: pasir, terumbu, atau batu, dengan warna merah yang hilang lebih dulu di kedalaman.
+
+**Batasan.** Satu ombak pecah per laut. Dasar air hanya dilukis oleh shader: ikan atau batu di bawah permukaan
+tidak dibiaskan. Bentuk ombak adalah
+rangkaian pose, bukan simulasi fluida, dan sungai mengikuti peta arus yang diberikan.
+
+---
+
 ## Fire
 
 ```csharp

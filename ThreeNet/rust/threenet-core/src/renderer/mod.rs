@@ -10,6 +10,7 @@ pub mod resources;
 pub mod shadows;
 pub mod sky;
 pub mod ssao;
+mod readback;
 pub mod skinning;
 pub mod ssr;
 pub mod timing;
@@ -455,6 +456,7 @@ pub struct Renderer {
     deferred: Deferred,
     /// Reused by `read_pixels`.
     readback: Option<wgpu::Buffer>,
+    pipelined: readback::PipelinedReadback,
     /// This frame's light buffer contents, for per draw light lists.
     frame_lights: Vec<LightUniform>,
     /// Frame dependent shader features (`pipeline::features::FRAME` bits) of
@@ -555,7 +557,7 @@ impl Renderer {
             required_features: features,
             required_limits: adapter.limits(),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            memory_hints: wgpu::MemoryHints::Performance,
+            memory_hints: memory_hints(),
             trace: wgpu::Trace::Off,
         }))
         .map_err(|e| Error::Device(e.to_string()))?;
@@ -733,6 +735,7 @@ impl Renderer {
             ssr,
             deferred,
             readback: None,
+            pipelined: readback::PipelinedReadback::default(),
             frame_lights: Vec::new(),
             frame_features,
             sky,
@@ -1201,12 +1204,15 @@ impl Renderer {
                 }
                 Some((id, mesh.geometry, mesh.skin?))
             })
+            // Nobody sees a hidden mesh, and it catches up the frame it is shown.
+            .filter(|(id, _, _)| scene.is_visible_in_hierarchy(*id))
             .collect();
         if work.is_empty() {
             return;
         }
 
         let scene_id = scene.id();
+        let mut dispatches = Vec::with_capacity(work.len());
         for (node_id, geometry_id, skin_id) in work {
             let Some(matrices) = scene.joint_matrices(node_id, skin_id) else {
                 continue;
@@ -1217,9 +1223,6 @@ impl Renderer {
             let Some(skin_weights) = geometry.skin.as_ref() else {
                 continue;
             };
-            let bind_pose = skin_weights.bind_pose.clone();
-            let joints = skin_weights.joints.clone();
-            let weights = skin_weights.weights.clone();
             let version = geometry.version();
 
             // The vertex buffer has to exist before a kernel can write it.
@@ -1229,21 +1232,21 @@ impl Renderer {
                 continue;
             };
 
-            self.gpu_skinning.dispatch(
+            dispatches.extend(self.gpu_skinning.prepare(
                 &self.device,
                 &self.queue,
-                encoder,
                 scene_id,
                 node_id,
                 geometry_id,
-                &bind_pose,
-                &joints,
-                &weights,
+                &skin_weights.bind_pose,
+                &skin_weights.joints,
+                &skin_weights.weights,
                 version,
                 &matrices,
                 &target,
-            );
+            ));
         }
+        self.gpu_skinning.run(&self.device, encoder, &dispatches);
     }
 
     /// Bakes the light arriving at a point into a light probe: six renders, the
@@ -2559,89 +2562,9 @@ impl Renderer {
             .write_buffer(&self.object_buffer, 0, &self.object_data);
     }
 
-    /// Copies the offscreen target back to the CPU as tightly packed RGBA8.
-    /// Only available on renderers created with [`Renderer::new_offscreen`].
-    pub fn read_pixels(&mut self) -> Result<Vec<u8>> {
-        let texture = self
-            .targets
-            .offscreen
-            .as_ref()
-            .ok_or(Error::Surface("renderer is not offscreen".into()))?;
-        let width = self.config.width;
-        let height = self.config.height;
-        let unpadded = width * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded = unpadded.div_ceil(align) * align;
-
-        // One readback buffer, kept and reused while the size stays the same.
-        // A host that reads every frame (ThreeNetView does) would otherwise
-        // allocate and free a frame's worth of mappable memory each time,
-        // which on mobile drivers costs more than the copy itself.
-        let size = (padded * height) as u64;
-        if self.readback.as_ref().is_none_or(|buffer| buffer.size() != size) {
-            self.readback = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("threenet.readback"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            }));
-        }
-        let buffer = self.readback.clone().expect("readback buffer");
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("threenet.readback.encoder"),
-            });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        self.queue.submit(Some(encoder.finish()));
-
-        let slice = buffer.slice(..);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            })
-            .map_err(|e| Error::Device(e.to_string()))?;
-        receiver
-            .recv()
-            .map_err(|e| Error::Device(e.to_string()))?
-            .map_err(|e| Error::Device(e.to_string()))?;
-
-        let data = slice
-            .get_mapped_range()
-            .map_err(|e| Error::Device(e.to_string()))?;
-        let mut pixels = Vec::with_capacity((unpadded * height) as usize);
-        for row in 0..height as usize {
-            let start = row * padded as usize;
-            pixels.extend_from_slice(&data[start..start + unpadded as usize]);
-        }
-        drop(data);
-        buffer.unmap();
-        Ok(pixels)
+    /// Scene pipelines compiled so far and still kept, for tests and tuning.
+    pub fn cached_pipelines(&self) -> usize {
+        self.pipelines.len()
     }
 
     #[inline]
@@ -2774,6 +2697,16 @@ pub(crate) fn desired_features(available: wgpu::Features) -> wgpu::Features {
         features |= timing::required_features();
     }
     features
+}
+
+/// Graphics memory in blocks that start small and grow with the scene. The
+/// default hint reserves 256 MB at a time, so that an empty scene costs as much
+/// as a full one, and on integrated graphics that is the machine's own memory.
+fn memory_hints() -> wgpu::MemoryHints {
+    const MB: u64 = 1024 * 1024;
+    wgpu::MemoryHints::Manual {
+        suballocated_device_memory_block_size: 16 * MB..128 * MB,
+    }
 }
 
 /// Creates the wgpu instance with the platform default backends.
