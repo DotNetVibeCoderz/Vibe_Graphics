@@ -17,8 +17,10 @@ Dibuat oleh **Gravicode Studios**, dipimpin **Kang Fadhil**.
 | ![ThreeAppGen](docs/images/appgen-main.png) | ![Converter](docs/images/appgen-converter.png) |
 | **Converted Three.js app (desktop)** | **Hello Cube sample** |
 | ![Converted Crystal Garden](docs/images/converted-crystal-garden.png) | ![Hello Cube](docs/images/hello-cube.png) |
-| **Shadow maps + SSAO** | **Motocross sample (Rodin rider & bike)** |
-| ![Shadows and SSAO](docs/images/gallery-shadows.png) | ![Motocross](docs/images/moto-rodin.png) |
+| **Shadow maps + SSAO** | **Motocross - High Sunset (PCSS, God Rays, POM, Decals)** |
+| ![Shadows and SSAO](docs/images/gallery-shadows.png) | ![Motocross High Sunset](docs/images/moto-rodin.png) |
+| **Motocross - Ultra (SSGI + Hybrid GPU Ray Tracing)** | **Motocross - Mobile Preset (FSR 1.0 + FXAA)** |
+| ![Motocross Ultra](docs/images/moto-graphics-ultra.png) | ![Motocross Mobile FSR](docs/images/moto-mobile-fsr.png) |
 | **ThreeEditor - scene editor** | **DemoGraphics - inspect bench** |
 | ![ThreeEditor](docs/images/editor.png) | ![DemoGraphics inspect](docs/images/demographics-inspect.png) |
 | **DemoGraphics - dawn coast** | **DemoGraphics - benchmark results** |
@@ -38,7 +40,7 @@ Dibuat oleh **Gravicode Studios**, dipimpin **Kang Fadhil**.
 
 | Part | Path | Status |
 |---|---|---|
-| Native core (Rust, wgpu 30): forward + deferred renderer, scene graph, PBR, custom WGSL/GLSL shaders, shadow maps + SSAO, screen space reflections, depth of field + motion blur, bloom + tone mapping, procedural sky, keyframe/skeletal animation with morph targets (CPU or GPU skinned), compute pipelines, light probes, thirteen model formats (glTF, FBX, OBJ, STL, PLY, VOX, 3DS, Collada, KMZ, 3MF, VRML, SVG, USD, IFC) plus Draco and Meshopt, KTX2/Basis textures, texture streaming + asset cache, raycasting, windowing with pointer lock, native HUD overlay, gamepads, Rapier physics, spatial audio, OpenXR probe and headset sessions (D3D12 / Vulkan), C ABI | `rust/threenet-core` | working, tested |
+| Native core (Rust, wgpu 30): forward + deferred renderer, scene graph, PBR (clearcoat, sheen, transmission, iridescence, anisotropy, height/displacement + parallax occlusion mapping, translucency, subsurface scattering, baked lightmaps), screen-space projected decals, custom WGSL/GLSL shaders, cascaded/spot/point shadow maps with PCSS contact-hardening soft shadows, SSAO, real-time SSGI, volumetric lighting/fog (god rays), SSR + local box-projected reflection probes, CPU raytraced lightmap baker, GPU compute BVH ray tracing (shadows, reflections, GI, hybrid, path tracing), DoF + motion blur + chromatic aberration + LUT + bloom + tone mapping, MSAA / FXAA / SMAA / TAA, FSR 1.0 & temporal TAAU upscaling, Hi-Z occlusion culling, procedural sky, keyframe/skeletal animation with morph targets (CPU or GPU skinned), compute pipelines, light probes, thirteen model formats plus Draco and Meshopt, KTX2/Basis textures, texture streaming + asset cache, raycasting, windowing with pointer lock, native HUD overlay, gamepads, Rapier physics, spatial audio, OpenXR probe and headset sessions (D3D12 / Vulkan), C ABI | `rust/threenet-core` | working, tested |
 | .NET 10 binding (`ThreeNet`): scene, node events, HUD, gamepads, physics, audio, UDP networking, stereo, water / fire / particle effects (`ThreeNet.Effects`) | `src/ThreeNet` | working, tested |
 | Native packaging (`ThreeNet.Native`) | `src/ThreeNet.Native` | builds the Rust core automatically |
 | Avalonia control + orbit controls (`ThreeNet.Avalonia`) | `src/ThreeNet.Avalonia` | working |
@@ -125,7 +127,7 @@ reads - with the limits worth knowing before you hit them - is in
 
 | Bagian | Lokasi | Status |
 |---|---|---|
-| Inti native (Rust, wgpu 30): renderer forward + deferred, scene graph, PBR, shader kustom WGSL/GLSL, shadow map + SSAO, refleksi screen space, depth of field + motion blur, bloom + tone mapping, langit prosedural, animasi keyframe/skeletal dengan morph target (skinning CPU atau GPU), compute pipeline, light probe, tiga belas format model (glTF, FBX, OBJ, STL, PLY, VOX, 3DS, Collada, KMZ, 3MF, VRML, SVG, USD, IFC) plus Draco dan Meshopt, tekstur KTX2/Basis, streaming tekstur + cache aset, raycasting, window dengan pointer lock, HUD overlay native, gamepad, fisika Rapier, audio spasial, probe OpenXR dan sesi headset (D3D12 / Vulkan), C ABI | `rust/threenet-core` | berjalan, teruji |
+| Inti native (Rust, wgpu 30): renderer forward + deferred, scene graph, PBR (clearcoat, sheen, transmission, iridescence, anisotropy, height/displacement + parallax occlusion mapping, translucency, subsurface scattering, lightmap), decal proyeksi screen-space, shader kustom WGSL/GLSL, shadow map dengan PCSS soft shadow, SSAO, SSGI real-time, volumetric lighting/fog (god rays), SSR + local box-projected reflection probe, lightmap baker raytraced, GPU compute BVH ray tracing (shadows, reflections, GI, hybrid, path tracing), DoF + motion blur + chromatic aberration + LUT + bloom + tone mapping, MSAA / FXAA / SMAA / TAA, upscaling FSR 1.0 & temporal TAAU, Hi-Z occlusion culling, langit prosedural, animasi keyframe/skeletal dengan morph target (skinning CPU atau GPU), compute pipeline, light probe, tiga belas format model plus Draco dan Meshopt, tekstur KTX2/Basis, streaming tekstur + cache aset, raycasting, window dengan pointer lock, HUD overlay native, gamepad, fisika Rapier, audio spasial, probe OpenXR dan sesi headset (D3D12 / Vulkan), C ABI | `rust/threenet-core` | berjalan, teruji |
 | Binding .NET 10 (`ThreeNet`): scene, event node, HUD, gamepad, fisika, audio, jaringan UDP, stereo | `src/ThreeNet` | berjalan, teruji |
 | Paket native (`ThreeNet.Native`) | `src/ThreeNet.Native` | otomatis mem-build inti Rust |
 | Control Avalonia + orbit controls (`ThreeNet.Avalonia`) | `src/ThreeNet.Avalonia` | berjalan |

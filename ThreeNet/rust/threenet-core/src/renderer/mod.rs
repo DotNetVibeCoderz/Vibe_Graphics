@@ -1,20 +1,27 @@
 //! The wgpu backed renderer: device management, the forward scene pass and the
 //! post-processing chain.
 
+pub mod decals;
 pub mod deferred;
 pub mod effects;
+pub mod occlusion;
 pub mod pipeline;
 pub mod overlay;
 mod post;
+pub mod raytrace;
 pub mod resources;
 pub mod shadows;
 pub mod sky;
 pub mod ssao;
+pub mod ssgi;
 mod readback;
 pub mod skinning;
 pub mod ssr;
+pub mod taa;
 pub mod timing;
 pub mod uniforms;
+pub mod upscale;
+pub mod volumetric;
 
 use std::time::Instant;
 
@@ -22,24 +29,33 @@ use wgpu::util::DeviceExt;
 
 use crate::camera::Camera;
 use crate::error::{Error, Result};
-use crate::math::{Aabb, Frustum, Mat4, Vec3};
+use crate::math::{Aabb, Frustum, Mat4, Vec2, Vec3};
+use crate::renderer::decals::{DecalItem, Decals};
 use crate::renderer::deferred::Deferred;
 use crate::renderer::effects::{Effects, EffectsSettings};
+use crate::renderer::occlusion::OcclusionCuller;
 use crate::renderer::pipeline::{DEPTH_FORMAT, HDR_FORMAT, Layouts, PipelineCache, PipelineKey};
 use crate::renderer::post::{PostProcess, PostSettings};
+use crate::renderer::raytrace::{RayTracer, RayTracingSettings};
 use crate::renderer::resources::{DefaultTextures, MipmapGenerator, ResourceCache};
 use crate::renderer::shadows::{LightSource, ShadowCaster, ShadowMaps, ShadowSettings};
 use crate::renderer::sky::Sky;
 use crate::renderer::ssao::{GBufferItem, Ssao, SsaoSettings};
+use crate::renderer::ssgi::{Ssgi, SsgiSettings};
 use crate::renderer::ssr::{Ssr, SsrSettings};
+use crate::renderer::taa::{Taa, TaaSettings, jitter_projection};
 use crate::light_probe::LightProbe;
 use crate::renderer::timing::GpuTimer;
 use crate::renderer::uniforms::{
     FrameUniform, LightUniform, LightsUniform, MAX_LIGHTS, ObjectLights, ObjectUniform,
 };
+use crate::renderer::upscale::{Upscaler, UpscalingSettings};
+use crate::renderer::volumetric::{VolumetricFog, VolumetricFogSettings};
 use crate::scene::{GeometryId, MaterialId, NodeId, Scene, TextureId};
 
 pub use crate::renderer::post::ToneMapping;
+pub use crate::renderer::raytrace::RayTracingMode;
+pub use crate::renderer::upscale::UpscalingMode;
 
 /// How opaque geometry is lit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -194,6 +210,10 @@ pub struct RendererConfig {
     pub shadow_cascades: u32,
     /// PCF radius in texels: 0 = hard, 1 = 3x3, 2 = 5x5, 3 = 7x7.
     pub shadow_softness: u32,
+    /// Contact-hardening soft shadows (PCSS): sharp at contact, softer with distance.
+    pub shadow_pcss: bool,
+    /// Light source radius controlling PCSS penumbra growth.
+    pub shadow_light_size: f32,
     /// Screen space ambient occlusion.
     pub ssao: bool,
     pub ssao_radius: f32,
@@ -264,6 +284,43 @@ pub struct RendererConfig {
     pub clip_planes: [[f32; 4]; 4],
     /// How many of [RendererConfig::clip_planes] are live.
     pub clip_plane_count: usize,
+    /// Screen-space global illumination (real-time diffuse bounce light).
+    pub ssgi: bool,
+    pub ssgi_intensity: f32,
+    pub ssgi_radius: f32,
+    pub ssgi_steps: u32,
+    pub ssgi_rays: u32,
+    /// Volumetric lighting & fog (god rays).
+    pub volumetric_fog: bool,
+    pub volumetric_fog_density: f32,
+    pub volumetric_fog_anisotropy: f32,
+    pub volumetric_fog_intensity: f32,
+    pub volumetric_fog_steps: u32,
+    pub volumetric_fog_max_distance: f32,
+    pub volumetric_fog_height_falloff: f32,
+    pub volumetric_fog_color: [f32; 3],
+    /// GPU compute BVH ray tracing mode.
+    pub ray_tracing: RayTracingMode,
+    pub ray_tracing_bounces: u32,
+    pub ray_tracing_samples: u32,
+    pub ray_tracing_max_distance: f32,
+    pub ray_tracing_reflection_strength: f32,
+    pub ray_tracing_gi_strength: f32,
+    pub ray_tracing_shadow_strength: f32,
+    /// Temporal anti-aliasing (TAA).
+    pub taa: bool,
+    pub taa_blend_factor: f32,
+    pub taa_sharpness: f32,
+    /// Radial lens chromatic aberration strength; 0 is off.
+    pub chromatic_aberration: f32,
+    /// Smart resolution upscaling mode (Off, Bilinear, Fsr1, Temporal).
+    pub upscaling: UpscalingMode,
+    /// Internal 3D render scale (`0.25..1.0`) when upscaling is enabled.
+    pub render_scale: f32,
+    /// Sharpening strength (`0..1`) for FSR1 / Temporal upscaling.
+    pub upscale_sharpness: f32,
+    /// Conservative hierarchical-Z occlusion culling (skips meshes hidden behind walls).
+    pub occlusion_culling: bool,
 }
 
 impl RendererConfig {
@@ -274,6 +331,76 @@ impl RendererConfig {
             distance: self.shadow_distance,
             cascades: self.shadow_cascades,
             softness: self.shadow_softness,
+            pcss: self.shadow_pcss,
+            light_size: self.shadow_light_size,
+        }
+    }
+
+    pub fn ssgi_settings(&self) -> SsgiSettings {
+        SsgiSettings {
+            enabled: self.ssgi,
+            intensity: self.ssgi_intensity,
+            radius: self.ssgi_radius,
+            steps: self.ssgi_steps,
+            rays: self.ssgi_rays,
+        }
+    }
+
+    pub fn volumetric_settings(&self) -> VolumetricFogSettings {
+        VolumetricFogSettings {
+            enabled: self.volumetric_fog,
+            density: self.volumetric_fog_density,
+            anisotropy: self.volumetric_fog_anisotropy,
+            intensity: self.volumetric_fog_intensity,
+            steps: self.volumetric_fog_steps,
+            max_distance: self.volumetric_fog_max_distance,
+            height_falloff: self.volumetric_fog_height_falloff,
+            color: self.volumetric_fog_color,
+        }
+    }
+
+    pub fn ray_tracing_settings(&self) -> RayTracingSettings {
+        RayTracingSettings {
+            mode: self.ray_tracing,
+            bounces: self.ray_tracing_bounces,
+            samples_per_pixel: self.ray_tracing_samples,
+            max_distance: self.ray_tracing_max_distance,
+            reflection_strength: self.ray_tracing_reflection_strength,
+            gi_strength: self.ray_tracing_gi_strength,
+            shadow_strength: self.ray_tracing_shadow_strength,
+        }
+    }
+
+    pub fn taa_settings(&self) -> TaaSettings {
+        TaaSettings {
+            enabled: self.taa,
+            blend_factor: self.taa_blend_factor,
+            sharpness: self.taa_sharpness,
+        }
+    }
+
+    pub fn upscaling_settings(&self) -> UpscalingSettings {
+        UpscalingSettings {
+            mode: self.upscaling,
+            render_scale: self.render_scale,
+            sharpness: self.upscale_sharpness,
+        }
+    }
+
+    /// Internal 3D render resolution accounting for [`Self::upscaling`] and [`Self::render_scale`].
+    pub fn render_dimensions(&self) -> (u32, u32) {
+        let w = self.width.max(1);
+        let h = self.height.max(1);
+        if self.upscaling != UpscalingMode::Off
+            && self.render_scale < 0.999
+            && !self.debug_view.is_active()
+        {
+            let scale = self.render_scale.clamp(0.25, 1.0);
+            let rw = ((w as f32 * scale).round() as u32).clamp(16.min(w), w);
+            let rh = ((h as f32 * scale).round() as u32).clamp(16.min(h), h);
+            (rw.max(1), rh.max(1))
+        } else {
+            (w, h)
         }
     }
 
@@ -319,6 +446,8 @@ impl Default for RendererConfig {
             shadow_distance: 60.0,
             shadow_cascades: 3,
             shadow_softness: 1,
+            shadow_pcss: false,
+            shadow_light_size: 0.025,
             ssao: false,
             ssao_radius: 0.5,
             ssao_intensity: 1.5,
@@ -352,6 +481,34 @@ impl Default for RendererConfig {
             brightness: 0.0,
             clip_planes: [[0.0; 4]; 4],
             clip_plane_count: 0,
+            ssgi: false,
+            ssgi_intensity: 1.0,
+            ssgi_radius: 4.0,
+            ssgi_steps: 16,
+            ssgi_rays: 6,
+            volumetric_fog: false,
+            volumetric_fog_density: 0.025,
+            volumetric_fog_anisotropy: 0.65,
+            volumetric_fog_intensity: 1.0,
+            volumetric_fog_steps: 32,
+            volumetric_fog_max_distance: 60.0,
+            volumetric_fog_height_falloff: 0.02,
+            volumetric_fog_color: [1.0, 1.0, 1.0],
+            ray_tracing: RayTracingMode::Off,
+            ray_tracing_bounces: 2,
+            ray_tracing_samples: 2,
+            ray_tracing_max_distance: 100.0,
+            ray_tracing_reflection_strength: 1.0,
+            ray_tracing_gi_strength: 1.0,
+            ray_tracing_shadow_strength: 1.0,
+            taa: false,
+            taa_blend_factor: 0.12,
+            taa_sharpness: 0.25,
+            chromatic_aberration: 0.0,
+            upscaling: UpscalingMode::Off,
+            render_scale: 1.0,
+            upscale_sharpness: 0.5,
+            occlusion_culling: false,
         }
     }
 }
@@ -445,15 +602,28 @@ pub struct Renderer {
     object_capacity: u32,
     object_stride: u32,
     frame_bind_group: wgpu::BindGroup,
-    /// Environment map, shadow map generation and SSAO generation the frame
-    /// bind group was built with.
-    frame_bind_group_key: Option<(Option<u32>, u64, u64, u32)>,
+    /// Environment map, reflection probe map, shadow map generation, SSAO
+    /// generation and targets generation the frame bind group was built with.
+    frame_bind_group_key: Option<(Option<u32>, Option<u32>, u64, u64, u32)>,
     object_bind_group: wgpu::BindGroup,
     shadow_maps: ShadowMaps,
     ssao: Ssao,
     gpu_skinning: crate::renderer::skinning::GpuSkinning,
     ssr: Ssr,
+    ssgi: Ssgi,
+    volumetric: VolumetricFog,
+    decals: Decals,
+    raytracer: RayTracer,
+    taa: Taa,
+    upscaler: Upscaler,
+    occlusion: OcclusionCuller,
     deferred: Deferred,
+    /// Active local reflection probe picked for the current frame.
+    active_probe_texture: Option<TextureId>,
+    active_probe_uniforms: ([f32; 4], [f32; 4], [f32; 4], [f32; 4]),
+    decal_items: Vec<DecalItem>,
+    /// Internal 3D render size currently allocated in `targets`.
+    render_size: (u32, u32),
     /// Reused by `read_pixels`.
     readback: Option<wgpu::Buffer>,
     pipelined: readback::PipelinedReadback,
@@ -669,6 +839,17 @@ impl Renderer {
         let shadow_maps = ShadowMaps::new(&device, &layouts.object);
         let ssao = Ssao::new(&device, &queue, &layouts.object);
         let ssr = Ssr::new(&device);
+        let ssgi = Ssgi::new(&device);
+        let volumetric = VolumetricFog::new(&device, &layouts.frame);
+        let decals = Decals::new(&device, &layouts.frame);
+        let supports_compute = adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
+        let raytracer = RayTracer::new(&device, supports_compute);
+        let taa = Taa::new(&device);
+        let upscaler = Upscaler::new(&device);
+        let occlusion = OcclusionCuller::new();
         let gpu_skinning = crate::renderer::skinning::GpuSkinning::new(&device);
         let deferred = Deferred::new(&device, &layouts);
         let frame_features = crate::renderer::pipeline::features::FRAME;
@@ -688,10 +869,14 @@ impl Renderer {
             // A placeholder until the first frame, which rebuilds this anyway:
             // the targets do not exist yet here.
             &defaults.white_linear,
+            &defaults.black_cube,
         );
 
+        let render_size = config.render_dimensions();
         let targets = create_targets(
             &device,
+            render_size.0,
+            render_size.1,
             width,
             height,
             samples,
@@ -733,7 +918,18 @@ impl Renderer {
             ssao,
             gpu_skinning,
             ssr,
+            ssgi,
+            volumetric,
+            decals,
+            raytracer,
+            taa,
+            upscaler,
+            occlusion,
             deferred,
+            active_probe_texture: None,
+            active_probe_uniforms: ([0.0; 4], [0.0; 4], [0.0; 4], [1.0, 0.0, 0.0, 0.0]),
+            decal_items: Vec::new(),
+            render_size,
             readback: None,
             pipelined: readback::PipelinedReadback::default(),
             frame_lights: Vec::new(),
@@ -844,19 +1040,22 @@ impl Renderer {
         }
     }
 
-    /// Applies new settings. Changing MSAA or bloom reallocates the targets.
+    /// Applies new settings. Changing MSAA, render scale or bloom reallocates targets.
     pub fn set_config(&mut self, config: RendererConfig) {
         let samples = clamp_samples(&self.adapter, config.msaa_samples);
         let size_changed = config.width != self.config.width || config.height != self.config.height;
         let samples_changed = samples != self.samples;
         let vsync_changed = config.vsync != self.config.vsync;
+        let new_render_size = config.render_dimensions();
+        let render_size_changed = new_render_size != self.render_size;
         self.config = config;
         self.samples = samples;
+        self.render_size = new_render_size;
         if samples_changed {
             // Pipelines bake the sample count in.
             self.pipelines.clear();
         }
-        if size_changed || samples_changed {
+        if size_changed || samples_changed || render_size_changed {
             self.rebuild_targets();
         }
         if vsync_changed && let Some(surface_config) = &mut self.surface_config {
@@ -884,6 +1083,7 @@ impl Renderer {
         }
         self.config.width = width;
         self.config.height = height;
+        self.render_size = self.config.render_dimensions();
         if let (Some(surface), Some(surface_config)) = (&self.surface, &mut self.surface_config) {
             surface_config.width = width;
             surface_config.height = height;
@@ -898,8 +1098,14 @@ impl Renderer {
         // The frame bind group holds a view into the old targets, so it has to
         // be rebuilt too; the key carries this so that happens on its own.
         self.targets_generation = self.targets_generation.wrapping_add(1);
+        let (rw, rh) = self.config.render_dimensions();
+        self.render_size = (rw, rh);
+        self.taa.reset();
+        self.upscaler.reset();
         self.targets = create_targets(
             &self.device,
+            rw,
+            rh,
             self.config.width,
             self.config.height,
             self.samples,
@@ -1370,6 +1576,66 @@ impl Renderer {
         Ok(probe)
     }
 
+    /// Captures a local [`crate::reflection_probe::ReflectionProbe`] node into
+    /// its cube map texture (creating one if needed) at the renderer's square
+    /// resolution and returns the cube texture handle.
+    pub fn bake_reflection_probe(
+        &mut self,
+        scene: &mut Scene,
+        probe_node: NodeId,
+    ) -> Result<TextureId> {
+        if self.config.width != self.config.height {
+            return Err(Error::InvalidArgument(format!(
+                "baking a reflection probe requires a square renderer, got {}x{}",
+                self.config.width, self.config.height
+            )));
+        }
+        scene.update_world_transforms();
+        let (position, existing_tex, was_enabled) = {
+            let node = scene
+                .node(probe_node)
+                .ok_or(Error::InvalidHandle("reflection probe node"))?;
+            let probe = node.reflection_probe.ok_or_else(|| {
+                Error::InvalidArgument("node has no reflection probe attached".into())
+            })?;
+            (node.world_matrix().w_axis.truncate(), probe.texture, probe.enabled)
+        };
+        let size = self.config.width;
+        let tex_id = match existing_tex {
+            Some(id)
+                if scene
+                    .texture(id)
+                    .is_some_and(|t| t.render_target && t.is_cube() && t.width == size) =>
+            {
+                id
+            }
+            _ => {
+                let id = scene.add_texture(crate::texture::Texture::render_target_cube(size)?);
+                if let Some(node) = scene.node_mut(probe_node)
+                    && let Some(probe) = &mut node.reflection_probe
+                {
+                    probe.texture = Some(id);
+                }
+                id
+            }
+        };
+
+        // Temporarily disable this probe while capturing so it does not sample stale data.
+        if let Some(node) = scene.node_mut(probe_node)
+            && let Some(probe) = &mut node.reflection_probe
+        {
+            probe.enabled = false;
+        }
+        let result = self.render_to_cube(scene, position, tex_id);
+        if let Some(node) = scene.node_mut(probe_node)
+            && let Some(probe) = &mut node.reflection_probe
+        {
+            probe.enabled = was_enabled;
+        }
+        result?;
+        Ok(tex_id)
+    }
+
     pub fn render_to_cube(
         &mut self,
         scene: &mut Scene,
@@ -1557,32 +1823,75 @@ impl Renderer {
             .unwrap_or(u32::MAX);
 
         let view = camera_world.inverse();
-        let projection = camera.projection_matrix(self.aspect_ratio());
-        let frustum = Frustum::from_view_projection(&(projection * view));
+        let debug = self.config.debug_view.is_active();
+        let (render_w, render_h) = self.render_size;
+        let is_perspective = matches!(
+            camera.projection,
+            crate::camera::Projection::Perspective { .. } | crate::camera::Projection::OffAxis { .. }
+        );
+        let unjittered_projection = camera.projection_matrix(self.aspect_ratio());
+        let temporal_upscale = self.config.upscaling == UpscalingMode::Temporal
+            && !debug
+            && self.render_target.is_none();
+        let taa_active = self.config.taa
+            && !temporal_upscale
+            && !debug
+            && self.render_target.is_none();
+        let jitter_px = if temporal_upscale {
+            self.upscaler.next_jitter()
+        } else if taa_active {
+            self.taa.next_jitter()
+        } else {
+            Vec2::ZERO
+        };
+        let projection = if temporal_upscale || taa_active {
+            jitter_projection(unjittered_projection, is_perspective, render_w, render_h, jitter_px)
+        } else {
+            unjittered_projection
+        };
+        let unjittered_vp = unjittered_projection * view;
+        let frustum = Frustum::from_view_projection(&unjittered_vp);
         let camera_position = camera_world.w_axis.truncate();
 
         // ---------------------------------------------------------- gather
         let mut lights = self.collect_lights(scene);
-        self.collect_draw_items(scene, &frustum, camera_position, camera_layers);
+        self.collect_decals(scene, camera_layers);
+        self.collect_reflection_probe(scene, camera_position, camera_layers);
+        self.collect_draw_items(scene, &frustum, &unjittered_vp, camera_position, camera_layers);
         let shadow_settings = self.config.shadow_settings();
         let ssao_settings = self.config.ssao_settings();
         let ssr_settings = self.config.ssr_settings();
+        let ssgi_settings = self.config.ssgi_settings();
+        let volumetric_settings = self.config.volumetric_settings();
+        let rt_settings = self.config.ray_tracing_settings();
+        let taa_settings = self.config.taa_settings();
+        let upscale_settings = self.config.upscaling_settings();
         let required_layers = ShadowMaps::required_layers(&self.light_sources, &shadow_settings);
         self.shadow_maps
             .ensure_size(&self.device, &shadow_settings, required_layers);
         let deferred = self.config.render_path == RenderPath::Deferred;
-        // The forward path needs the depth prepass for its camera effects too.
+        // The forward path needs the depth prepass for camera effects, TAA and TAAU too.
         let camera_effects = self.config.depth_of_field || self.config.motion_blur;
-        // Reflections march the same normal and depth prepass, in either path.
-        let prepass = ssao_settings.enabled || ssr_settings.enabled || (!deferred && camera_effects);
+        let rt_needs_gbuffer = !debug
+            && self.supports_compute()
+            && !matches!(rt_settings.mode, RayTracingMode::Off | RayTracingMode::PathTrace);
+        let has_decals = !self.decal_items.is_empty() && !debug;
+        // Reflections, SSGI, volumetric fog, decals and hybrid ray tracing share the same prepass.
+        let prepass = ssao_settings.enabled
+            || (ssr_settings.enabled && !debug)
+            || (ssgi_settings.enabled && !debug)
+            || (volumetric_settings.enabled && !debug)
+            || has_decals
+            || rt_needs_gbuffer
+            || (!deferred && (camera_effects || taa_active || temporal_upscale));
         self.ssao.ensure_targets(
             &self.device,
             prepass,
             ssao_settings.enabled,
-            self.config.width,
-            self.config.height,
+            render_w,
+            render_h,
         );
-        self.deferred.ensure_targets(&self.device, deferred, self.config.width, self.config.height);
+        self.deferred.ensure_targets(&self.device, deferred, render_w, render_h);
 
         // ------------------------------------------------------- gpu upload
         self.gpu_timer.poll(&self.device);
@@ -1613,6 +1922,8 @@ impl Renderer {
             camera_position,
             camera.near(),
             camera.far(),
+            render_w,
+            render_h,
             &lights,
         );
         self.upload_object_uniforms();
@@ -1889,8 +2200,8 @@ impl Renderer {
                     self.targets.hdr_texture.as_image_copy(),
                     self.targets.scene_color.as_image_copy(),
                     wgpu::Extent3d {
-                        width: self.config.width,
-                        height: self.config.height,
+                        width: render_w,
+                        height: render_h,
                         depth_or_array_layers: 1,
                     },
                 );
@@ -1936,15 +2247,114 @@ impl Renderer {
             }
         };
 
-        self.stats.draw_calls = draw_calls;
+        // ----------------------------------------------------------- decals
+        let decal_draws = if has_decals && rt_settings.mode != RayTracingMode::PathTrace {
+            self.decals.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.targets.hdr,
+                self.ssao.gbuffer_view(),
+                &self.frame_bind_group,
+                &self.resources,
+                &self.defaults,
+                &self.decal_items,
+                &camera_world,
+                &projection,
+                render_w,
+                render_h,
+            )
+        } else {
+            0
+        };
+
+        self.stats.draw_calls = draw_calls + decal_draws;
         self.stats.triangles = triangles;
         self.stats.lights = lights.len() as u32;
 
-        // --------------------------------------------------- camera effects
-        let view_projection = projection * view;
-        // A debug view shows raw surface values, so nothing that reshapes the
-        // image may run after the scene pass.
-        let debug = self.config.debug_view.is_active();
+        // --------------------------------------------------- HDR passes + FX
+        let prev_vp = self.previous_view_projection.unwrap_or(unjittered_vp);
+        if self.render_target.is_none() {
+            self.previous_view_projection = Some(unjittered_vp);
+        }
+        let effects_depth = if deferred {
+            self.deferred.targets().map(|t| &t.depth)
+        } else {
+            self.ssao.depth_view()
+        };
+
+        let mut hdr_cur: &wgpu::TextureView = &self.targets.hdr;
+        if !debug {
+            // GPU BVH ray tracing (shadows / reflections / GI / hybrid / path tracing).
+            hdr_cur = self.raytracer.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                scene,
+                &lights,
+                hdr_cur,
+                self.ssao.gbuffer_view(),
+                &camera_world,
+                &unjittered_projection,
+                render_w,
+                render_h,
+                &rt_settings,
+            );
+
+            // Real-time screen-space global illumination (diffuse bounce light).
+            hdr_cur = self.ssgi.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                hdr_cur,
+                self.ssao.gbuffer_view(),
+                &projection,
+                render_w,
+                render_h,
+                &ssgi_settings,
+            );
+
+            // Screen-space reflections with local reflection probe fallback.
+            let probe_cube = self
+                .active_probe_texture
+                .and_then(|id| self.resources.texture(id))
+                .map(|t| &t.view)
+                .unwrap_or(&self.defaults.black_cube);
+            hdr_cur = self.ssr.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                hdr_cur,
+                self.ssao.gbuffer_view(),
+                probe_cube,
+                (
+                    self.active_probe_uniforms.0,
+                    self.active_probe_uniforms.1,
+                    self.active_probe_uniforms.2,
+                ),
+                &camera_world,
+                &projection,
+                render_w,
+                render_h,
+                &ssr_settings,
+            );
+
+            // Volumetric lighting & fog (god rays).
+            hdr_cur = self.volumetric.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                hdr_cur,
+                self.ssao.gbuffer_view(),
+                &self.frame_bind_group,
+                &camera_world,
+                &projection,
+                render_w,
+                render_h,
+                &volumetric_settings,
+            );
+        }
+
         let effects_settings = EffectsSettings {
             depth_of_field: self.config.depth_of_field && !debug,
             focus_distance: self.config.dof_focus_distance,
@@ -1953,40 +2363,59 @@ impl Renderer {
             motion_blur: self.config.motion_blur && !debug,
             motion_strength: self.config.motion_blur_strength,
             motion_samples: self.config.motion_blur_samples,
-            projection,
-            view_projection,
-            previous_view_projection: self.previous_view_projection.unwrap_or(view_projection),
+            projection: unjittered_projection,
+            view_projection: unjittered_vp,
+            previous_view_projection: prev_vp,
         };
-        self.previous_view_projection = Some(view_projection);
-        let effects_depth = if deferred {
-            self.deferred.targets().map(|t| &t.depth)
-        } else {
-            self.ssao.depth_view()
-        };
-        // Reflections go in before the camera effects, so that what a floor
-        // reflects is blurred by the same depth of field and blooms with
-        // everything else rather than being pasted on afterwards.
-        let reflected = self.ssr.run(
+        hdr_cur = self.effects.run(
             &self.device,
             &self.queue,
             &mut encoder,
-            &self.targets.hdr,
-            self.ssao.gbuffer_view(),
-            &projection,
-            self.config.width,
-            self.config.height,
-            &ssr_settings,
-        );
-        let hdr_source = self.effects.run(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            reflected,
+            hdr_cur,
             effects_depth,
-            self.config.width,
-            self.config.height,
+            render_w,
+            render_h,
             &effects_settings,
         );
+
+        // Temporal anti-aliasing (at render resolution when not using temporal upscaling).
+        if taa_active {
+            hdr_cur = self.taa.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                hdr_cur,
+                effects_depth,
+                &unjittered_vp,
+                &prev_vp,
+                render_w,
+                render_h,
+                &taa_settings,
+            );
+        } else if !self.config.taa {
+            self.taa.reset();
+        }
+
+        // Smart upscaling (Bilinear / FSR 1.0 EASU+RCAS / Temporal TAAU+RCAS).
+        let hdr_source = if !debug {
+            self.upscaler.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                hdr_cur,
+                effects_depth,
+                &unjittered_vp,
+                &prev_vp,
+                render_w,
+                render_h,
+                self.config.width,
+                self.config.height,
+                jitter_px,
+                &upscale_settings,
+            )
+        } else {
+            hdr_cur
+        };
 
         // ---------------------------------------------------- post + present
         let settings = PostSettings {
@@ -2015,6 +2444,7 @@ impl Renderer {
             smaa: self.config.smaa && !debug,
             // A debug view is meant to be read, not graded.
             color_lut_strength: if debug { 0.0 } else { self.config.color_lut_strength },
+            chromatic_aberration: if debug { 0.0 } else { self.config.chromatic_aberration },
         };
         let color_lut = (self.config.color_lut != 0)
             .then(|| self.resources.texture(self.config.color_lut))
@@ -2165,10 +2595,78 @@ impl Renderer {
         lights
     }
 
+    fn collect_decals(&mut self, scene: &Scene, camera_layers: u32) {
+        self.decal_items.clear();
+        for (id, node) in scene.nodes() {
+            let Some(decal) = node.decal else { continue };
+            if !decal.enabled
+                || decal.opacity <= 0.001
+                || node.layers & camera_layers == 0
+                || !scene.is_visible_in_hierarchy(id)
+            {
+                continue;
+            }
+            self.decal_items.push(DecalItem {
+                decal,
+                world: node.world_matrix(),
+            });
+        }
+    }
+
+    fn collect_reflection_probe(
+        &mut self,
+        scene: &Scene,
+        camera_position: Vec3,
+        camera_layers: u32,
+    ) {
+        self.active_probe_texture = None;
+        self.active_probe_uniforms = ([0.0; 4], [0.0; 4], [0.0; 4], [1.0, 0.0, 0.0, 0.0]);
+        let mut best_dist_sq = f32::INFINITY;
+
+        for (id, node) in scene.nodes() {
+            let Some(probe) = node.reflection_probe else { continue };
+            if !probe.enabled
+                || probe.intensity <= 0.0
+                || node.layers & camera_layers == 0
+                || !scene.is_visible_in_hierarchy(id)
+            {
+                continue;
+            }
+            let Some(tex_id) = probe.texture else { continue };
+            if !scene.texture(tex_id).is_some_and(|t| t.is_cube()) {
+                continue;
+            }
+            let world = node.world_matrix();
+            let pos = world.w_axis.truncate();
+            let sx = world.x_axis.truncate().length().max(1e-4);
+            let sy = world.y_axis.truncate().length().max(1e-4);
+            let sz = world.z_axis.truncate().length().max(1e-4);
+            let extents = Vec3::new(
+                probe.box_extents.x.abs() * sx,
+                probe.box_extents.y.abs() * sy,
+                probe.box_extents.z.abs() * sz,
+            );
+            let dist_sq = (pos - camera_position).length_squared();
+            if dist_sq < best_dist_sq {
+                best_dist_sq = dist_sq;
+                let bmin = pos - extents;
+                let bmax = pos + extents;
+                self.active_probe_texture = Some(tex_id);
+                self.active_probe_uniforms = (
+                    [bmin.x, bmin.y, bmin.z, 1.0],
+                    [bmax.x, bmax.y, bmax.z, probe.intensity.max(0.0)],
+                    [pos.x, pos.y, pos.z, if probe.box_projection { 1.0 } else { 0.0 }],
+                    [probe.blend_distance.max(0.001), 0.0, 0.0, 0.0],
+                );
+            }
+        }
+    }
+
     fn collect_draw_items(
         &mut self,
         scene: &Scene,
         frustum: &Frustum,
+        view_projection: &Mat4,
         camera_position: Vec3,
         camera_layers: u32,
     ) {
@@ -2279,6 +2777,64 @@ impl Renderer {
                 })
         });
 
+        // Conservative hierarchical-Z occlusion culling: rasterise the nearest
+        // large opaque occluders front-to-back and skip meshes proven hidden
+        // behind them.
+        if self.config.occlusion_culling && self.draw_items.len() > 1 {
+            self.occlusion.clear();
+            let mut occluders = 0usize;
+            for item in &self.draw_items {
+                if item.transparent || item.instances.is_some() || occluders >= OcclusionCuller::max_occluders() {
+                    continue;
+                }
+                let Some(material) = scene.material(item.material) else { continue };
+                if material.alpha_mode == crate::material::AlphaMode::Mask
+                    || material.displacement_scale.abs() > 1e-4
+                {
+                    continue;
+                }
+                let Some(geometry) = scene.geometry(item.geometry) else { continue };
+                self.occlusion.rasterize_occluder(geometry, &item.world, view_projection);
+                occluders += 1;
+            }
+            self.occlusion.build_pyramid();
+
+            if self.occlusion.has_occluders() {
+                let mut keep = vec![true; self.draw_items.len()];
+                for (idx, item) in self.draw_items.iter().enumerate() {
+                    if item.instances.is_some() {
+                        continue;
+                    }
+                    let Some(geometry) = scene.geometry(item.geometry) else { continue };
+                    let bounds = geometry.bounds.transformed(&item.world);
+                    if self.occlusion.is_occluded(&bounds, view_projection) {
+                        keep[idx] = false;
+                        culled += 1;
+                        visible = visible.saturating_sub(1);
+                    }
+                }
+                let mut new_index = vec![None; self.draw_items.len()];
+                let mut kept = Vec::with_capacity(self.draw_items.len());
+                for (old_sorted, item) in self.draw_items.drain(..).enumerate() {
+                    if keep[old_sorted] {
+                        let ni = kept.len();
+                        new_index[item.object_offset as usize] = Some(ni);
+                        kept.push(item);
+                    }
+                }
+                self.draw_items = kept;
+                for (sorted, item) in self.draw_items.iter_mut().enumerate() {
+                    item.object_offset = sorted as u32;
+                }
+                for caster in &mut self.caster_items {
+                    caster.draw_index = caster.draw_index.and_then(|idx| new_index[idx]);
+                }
+                self.stats.visible_nodes = visible;
+                self.stats.culled_nodes = culled;
+                return;
+            }
+        }
+
         let mut sorted_position = vec![0usize; self.draw_items.len()];
         for (sorted, item) in self.draw_items.iter_mut().enumerate() {
             sorted_position[item.object_offset as usize] = sorted;
@@ -2303,6 +2859,8 @@ impl Renderer {
                     material.textures.emissive,
                     material.textures.occlusion,
                     material.textures.custom,
+                    material.textures.height,
+                    material.textures.lightmap,
                 ]
                 .into_iter()
                 .flatten()
@@ -2313,6 +2871,17 @@ impl Renderer {
         }
         if let Some(environment) = scene.environment.environment_map {
             used_textures.push(environment);
+        }
+        if let Some(probe_tex) = self.active_probe_texture {
+            used_textures.push(probe_tex);
+        }
+        for decal in &self.decal_items {
+            if let Some(id) = decal.decal.base_color_texture {
+                used_textures.push(id);
+            }
+            if let Some(id) = decal.decal.normal_texture {
+                used_textures.push(id);
+            }
         }
         // The colour table is referenced by the renderer rather than by the
         // scene, so nothing above would have found it and the grade would
@@ -2379,10 +2948,11 @@ impl Renderer {
             }
         }
 
-        // Rebuild the frame bind group when the environment map, the shadow
-        // maps or the SSAO targets change.
+        // Rebuild the frame bind group when the environment map, the local
+        // reflection probe, the shadow maps, the SSAO targets or targets change.
         let key = (
             scene.environment.environment_map,
+            self.active_probe_texture,
             self.shadow_maps.generation(),
             self.ssao.generation(),
             self.targets_generation,
@@ -2412,6 +2982,11 @@ impl Renderer {
             } else {
                 &self.defaults.black_cube
             };
+            let probe_cube = self
+                .active_probe_texture
+                .and_then(|id| self.resources.texture(id))
+                .map(|t| &t.view)
+                .unwrap_or(&self.defaults.black_cube);
             let environment_sampler = scene
                 .environment
                 .environment_map
@@ -2430,6 +3005,7 @@ impl Renderer {
                 self.ssao.linear_sampler(),
                 environment_cube,
                 &self.targets.scene_color_view,
+                probe_cube,
             );
             self.frame_bind_group_key = Some(key);
         }
@@ -2444,6 +3020,8 @@ impl Renderer {
         camera_position: Vec3,
         near: f32,
         far: f32,
+        render_width: u32,
+        render_height: u32,
         lights: &[LightUniform],
     ) {
         // 0 = no environment map, 1 = equirectangular, 2 = cube.
@@ -2468,8 +3046,8 @@ impl Renderer {
             far,
             self.start.elapsed().as_secs_f32(),
             [
-                self.config.width as f32,
-                self.config.height as f32,
+                render_width as f32,
+                render_height as f32,
                 if self.ssao.ao_view().is_some() {
                     1.0
                 } else {
@@ -2489,6 +3067,7 @@ impl Renderer {
                 scene.environment.sky_rotation,
             ],
             &self.config.clip_planes[..self.config.clip_plane_count.min(4)],
+            self.active_probe_uniforms,
         );
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
@@ -2791,6 +3370,7 @@ fn create_frame_bind_group(
     ao_sampler: &wgpu::Sampler,
     environment_cube: &wgpu::TextureView,
     scene_color: &wgpu::TextureView,
+    reflection_probe_cube: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("threenet.bind_group.frame"),
@@ -2840,21 +3420,37 @@ fn create_frame_bind_group(
                 binding: 10,
                 resource: wgpu::BindingResource::TextureView(scene_color),
             },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::TextureView(reflection_probe_cube),
+            },
+            wgpu::BindGroupEntry {
+                binding: 12,
+                resource: wgpu::BindingResource::Sampler(shadow_maps.depth_sampler()),
+            },
         ],
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_targets(
     device: &wgpu::Device,
-    width: u32,
-    height: u32,
+    render_width: u32,
+    render_height: u32,
+    output_width: u32,
+    output_height: u32,
     samples: u32,
     output_format: wgpu::TextureFormat,
     offscreen: bool,
 ) -> Targets {
     let size = wgpu::Extent3d {
-        width,
-        height,
+        width: render_width.max(1),
+        height: render_height.max(1),
+        depth_or_array_layers: 1,
+    };
+    let output_size = wgpu::Extent3d {
+        width: output_width.max(1),
+        height: output_height.max(1),
         depth_or_array_layers: 1,
     };
     let hdr_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -2914,7 +3510,7 @@ fn create_targets(
     let (offscreen_texture, offscreen_view) = if offscreen {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("threenet.target.offscreen"),
-            size,
+            size: output_size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,

@@ -405,6 +405,38 @@ public struct MaterialOptions
     public float Anisotropy;
     /// <summary>Turns the grain within the tangent plane, in radians.</summary>
     public float AnisotropyRotation;
+    /// <summary>
+    /// Depth scale for parallax occlusion mapping driven by <see cref="HeightMap"/>.
+    /// Shifts texture coordinates without changing mesh geometry; 0 disables it.
+    /// </summary>
+    public float ParallaxScale;
+    /// <summary>Ray-march layer count for parallax occlusion mapping (4-64).</summary>
+    public int ParallaxSteps;
+    /// <summary>
+    /// Vertex displacement amplitude along the vertex normal driven by
+    /// <see cref="HeightMap"/>; alters actual mesh silhouette. 0 disables it.
+    /// </summary>
+    public float DisplacementScale;
+    /// <summary>Height midpoint value mapped to zero vertex displacement (e.g. 0.5).</summary>
+    public float DisplacementBias;
+    /// <summary>
+    /// Thin-surface backlit light transmission (leaves, curtains, paper), 0 to 1.
+    /// Distinct from alpha transparency: objects behind are not clearly visible.
+    /// </summary>
+    public float Translucency;
+    /// <summary>Tint applied to light transmitted through a translucent surface.</summary>
+    public Vector3 TranslucencyColor;
+    /// <summary>
+    /// Subsurface scattering strength (skin, wax, marble), 0 to 1. Softens
+    /// shadow terminators and bleeds <see cref="SubsurfaceColor"/> beneath the surface.
+    /// </summary>
+    public float Subsurface;
+    /// <summary>Chromatic scatter colour for subsurface scattering (default warm skin red-orange).</summary>
+    public Vector3 SubsurfaceColor;
+    /// <summary>Wrap width / scatter softness for subsurface scattering (0.05-2.0).</summary>
+    public float SubsurfaceRadius;
+    /// <summary>Multiplier applied to baked <see cref="LightmapMap"/> irradiance.</summary>
+    public float LightmapIntensity;
     public float NormalScale;
     public float OcclusionStrength;
     public float AlphaCutoff;
@@ -436,6 +468,17 @@ public struct MaterialOptions
     /// <c>custom_texture</c>: a wave height field, a flow map, a gradient ramp.
     /// </summary>
     public Texture? CustomMap;
+    /// <summary>
+    /// Grayscale height / displacement map (0 = valley, 1 = peak). Drives vertex
+    /// displacement (<see cref="DisplacementScale"/>) and parallax occlusion mapping
+    /// (<see cref="ParallaxScale"/>).
+    /// </summary>
+    public Texture? HeightMap;
+    /// <summary>
+    /// Pre-baked irradiance texture (direct shadows + bounce GI), such as the
+    /// result of <see cref="Scene.BakeLightmap"/>.
+    /// </summary>
+    public Texture? LightmapMap;
 
     /// <summary>Sensible physically based defaults.</summary>
     public static MaterialOptions Default => new();
@@ -465,6 +508,16 @@ public struct MaterialOptions
         IridescenceThickness = 400f;
         Anisotropy = 0f;
         AnisotropyRotation = 0f;
+        ParallaxScale = 0f;
+        ParallaxSteps = 16;
+        DisplacementScale = 0f;
+        DisplacementBias = 0f;
+        Translucency = 0f;
+        TranslucencyColor = Vector3.One;
+        Subsurface = 0f;
+        SubsurfaceColor = new Vector3(1f, 0.35f, 0.2f);
+        SubsurfaceRadius = 0.5f;
+        LightmapIntensity = 1f;
         NormalScale = 1f;
         OcclusionStrength = 1f;
         AlphaCutoff = 0.5f;
@@ -527,6 +580,16 @@ public struct MaterialOptions
         IridescenceThickness = IridescenceThickness,
         Anisotropy = Anisotropy,
         AnisotropyRotation = AnisotropyRotation,
+        ParallaxScale = ParallaxScale,
+        ParallaxSteps = (uint)Math.Clamp(ParallaxSteps, 4, 64),
+        DisplacementScale = DisplacementScale,
+        DisplacementBias = DisplacementBias,
+        Translucency = Translucency,
+        TranslucencyColor = TranslucencyColor,
+        Subsurface = Subsurface,
+        SubsurfaceColor = SubsurfaceColor,
+        SubsurfaceRadius = SubsurfaceRadius,
+        LightmapIntensity = LightmapIntensity,
         NormalScale = NormalScale,
         OcclusionStrength = OcclusionStrength,
         AlphaCutoff = AlphaCutoff,
@@ -542,6 +605,8 @@ public struct MaterialOptions
         EmissiveTexture = EmissiveMap?.Id ?? 0,
         OcclusionTexture = OcclusionMap?.Id ?? 0,
         CustomTexture = CustomMap?.Id ?? 0,
+        HeightTexture = HeightMap?.Id ?? 0,
+        LightmapTexture = LightmapMap?.Id ?? 0,
         Shader = Shader?.Id ?? 0,
         Custom0 = Custom0,
         Custom1 = Custom1,
@@ -581,6 +646,16 @@ public struct MaterialOptions
         IridescenceThickness = desc.IridescenceThickness,
         Anisotropy = desc.Anisotropy,
         AnisotropyRotation = desc.AnisotropyRotation,
+        ParallaxScale = desc.ParallaxScale,
+        ParallaxSteps = (int)desc.ParallaxSteps,
+        DisplacementScale = desc.DisplacementScale,
+        DisplacementBias = desc.DisplacementBias,
+        Translucency = desc.Translucency,
+        TranslucencyColor = desc.TranslucencyColor,
+        Subsurface = desc.Subsurface,
+        SubsurfaceColor = desc.SubsurfaceColor,
+        SubsurfaceRadius = desc.SubsurfaceRadius,
+        LightmapIntensity = desc.LightmapIntensity,
         NormalScale = desc.NormalScale,
         OcclusionStrength = desc.OcclusionStrength,
         AlphaCutoff = desc.AlphaCutoff,
@@ -596,6 +671,8 @@ public struct MaterialOptions
         EmissiveMap = Slot(desc.EmissiveTexture),
         OcclusionMap = Slot(desc.OcclusionTexture),
         CustomMap = Slot(desc.CustomTexture),
+        HeightMap = Slot(desc.HeightTexture),
+        LightmapMap = Slot(desc.LightmapTexture),
         Shader = desc.Shader == 0 ? null : new Shader(scene, desc.Shader),
         Custom0 = desc.Custom0,
         Custom1 = desc.Custom1,

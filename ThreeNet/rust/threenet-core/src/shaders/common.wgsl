@@ -69,6 +69,14 @@ struct Frame {
     // Nine spherical harmonic coefficients of the light probe; w of the first
     // is 1 when a probe is set.
     light_probe: array<vec4<f32>, 9>,
+    // Local reflection probe world box min (xyz), w = enabled
+    probe_box_min: vec4<f32>,
+    // Local reflection probe world box max (xyz), w = intensity
+    probe_box_max: vec4<f32>,
+    // Local reflection probe world position (xyz), w = box_projection
+    probe_position: vec4<f32>,
+    // x = blend distance, yzw reserved
+    probe_extra: vec4<f32>,
 };
 
 /// True where a fragment falls behind one of the clipping planes. Called at the
@@ -114,6 +122,8 @@ struct ShadowData {
     params: vec4<f32>,
     // World space size of one shadow texel, per layer (MAX_SHADOW_LAYERS values).
     texel_world: array<vec4<f32>, 4>,
+    // x = PCSS enabled, y = light size, z = max filter radius (texels), w = blocker search radius (texels)
+    pcss: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -127,6 +137,8 @@ struct ShadowData {
 @group(0) @binding(8) var ao_sampler: sampler;
 @group(0) @binding(9) var environment_cube: texture_cube<f32>;
 @group(0) @binding(10) var scene_color_texture: texture_2d<f32>;
+@group(0) @binding(11) var reflection_probe_cube: texture_cube<f32>;
+@group(0) @binding(12) var shadow_depth_sampler: sampler;
 
 /// Everything the lighting needs about one shaded point. Custom surface
 /// shaders receive and return this struct.
@@ -174,6 +186,18 @@ struct Surface {
     iridescence_ior: f32,
     /// Thickness of the film in nanometres, which is what sets the hue.
     iridescence_thickness: f32,
+    /// Thin-surface backlit light transmission (leaves, curtains, paper), 0..1.
+    translucency: f32,
+    /// Tint applied to light passing through a translucent surface.
+    translucency_color: vec3<f32>,
+    /// Subsurface scattering strength (skin, wax, marble), 0..1.
+    subsurface: f32,
+    /// Warm scatter colour bleeding across shadow terminators.
+    subsurface_color: vec3<f32>,
+    /// Wrap width / scattering softness for subsurface scattering.
+    subsurface_radius: f32,
+    /// Pre-baked diffuse irradiance from the material lightmap.
+    baked_light: vec3<f32>,
     /// Where this fragment is on screen, for sampling what is behind it.
     screen_uv: vec2<f32>,
 };
@@ -359,6 +383,25 @@ fn sky_radiance(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 
 // ------------------------------------------------------------------ shadows
 
+const POISSON_DISK_16 = array<vec2<f32>, 16>(
+    vec2<f32>(-0.94201624, -0.39906216),
+    vec2<f32>(0.94558609, -0.76890725),
+    vec2<f32>(-0.09418410, -0.92938870),
+    vec2<f32>(0.34495938, 0.29387760),
+    vec2<f32>(-0.91588581, 0.45771432),
+    vec2<f32>(-0.81544232, -0.87912464),
+    vec2<f32>(-0.38277543, 0.27676845),
+    vec2<f32>(0.97484398, 0.75648379),
+    vec2<f32>(0.44323325, -0.97511554),
+    vec2<f32>(0.53742981, -0.47373420),
+    vec2<f32>(-0.26496911, -0.41893023),
+    vec2<f32>(0.79197514, 0.19090188),
+    vec2<f32>(-0.24188840, 0.99706507),
+    vec2<f32>(-0.81409955, 0.91437590),
+    vec2<f32>(0.19984126, 0.78641367),
+    vec2<f32>(0.14383161, -0.14100790),
+);
+
 fn sample_shadow_layer(layer: i32, world_position: vec3<f32>, bias: f32) -> f32 {
     let clip = shadows.matrices[layer] * vec4<f32>(world_position, 1.0);
     let ndc = clip.xyz / clip.w;
@@ -367,10 +410,52 @@ fn sample_shadow_layer(layer: i32, world_position: vec3<f32>, bias: f32) -> f32 
         return 1.0;
     }
 
-    // Percentage closer filtering over a (2r+1)^2 texel footprint.
     let reference = ndc.z - bias;
-    let radius = i32(shadows.params.y);
     let texel = shadows.params.x;
+
+    // Contact-hardening soft shadows (PCSS): search for blockers around the
+    // receiver, estimate penumbra width from blocker-to-receiver depth distance,
+    // then run a variable-radius Poisson PCF filter.
+    if (shadows.pcss.x > 0.5) {
+        let search_radius = shadows.pcss.w * texel;
+        let angle = fract(sin(dot(world_position.xz * 31.7 + world_position.y * 17.3, vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+        let ca = cos(angle);
+        let sa = sin(angle);
+        var blocker_sum = 0.0;
+        var blocker_count = 0.0;
+        for (var i: i32 = 0; i < 16; i = i + 1) {
+            let p = POISSON_DISK_16[i];
+            let rot = vec2<f32>(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+            let sample_depth = textureSampleLevel(shadow_map, shadow_depth_sampler, uv + rot * search_radius, layer, 0);
+            if (sample_depth < reference) {
+                blocker_sum = blocker_sum + sample_depth;
+                blocker_count = blocker_count + 1.0;
+            }
+        }
+        if (blocker_count < 0.5) {
+            return 1.0;
+        }
+        let avg_blocker = blocker_sum / blocker_count;
+        let receiver_distance = max(reference - avg_blocker, 0.0);
+        // Penumbra scales with distance between occluder and receiver: sharp at
+        // contact (receiver_distance ~ 0) and progressively softer further away.
+        let penumbra_texels = clamp(
+            receiver_distance * shadows.pcss.y * (1.0 / max(texel, 1e-5)) * 2.5,
+            0.5,
+            shadows.pcss.z,
+        );
+        let filter_radius = penumbra_texels * texel;
+        var lit = 0.0;
+        for (var i: i32 = 0; i < 16; i = i + 1) {
+            let p = POISSON_DISK_16[i];
+            let rot = vec2<f32>(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+            lit = lit + textureSampleCompareLevel(shadow_map, shadow_sampler, uv + rot * filter_radius, layer, reference);
+        }
+        return lit / 16.0;
+    }
+
+    // Percentage closer filtering over a (2r+1)^2 texel footprint.
+    let radius = i32(shadows.params.y);
     var lit = 0.0;
     var taps = 0.0;
     for (var y: i32 = -radius; y <= radius; y = y + 1) {
@@ -656,85 +741,116 @@ fn evaluate_light(light: Light, surface: Surface, view: vec3<f32>, world_positio
     }
 
     let n_dot_l = dot(surface.normal, to_light);
-    if (n_dot_l <= 0.0 || attenuation <= 0.0 || visibility <= 0.0) {
+    if (attenuation <= 0.0) {
         return vec3<f32>(0.0);
     }
 
-    let radiance = light.color.rgb * light.color.w * attenuation * visibility;
+    var total = vec3<f32>(0.0);
 
-    if (surface.shading_model == SHADING_LAMBERT) {
-        return surface.albedo * radiance * n_dot_l;
-    }
+    if (n_dot_l > 0.0 && visibility > 0.0) {
+        let radiance = light.color.rgb * light.color.w * attenuation * visibility;
 
-    if (surface.shading_model == SHADING_TOON) {
-        // Diffuse quantised into bands, which is the whole of the cel look.
-        // The band count rides in shininess, free here because only the Phong
-        // model reads it and a material is one model at a time.
-        let bands = max(floor(surface.shininess), 2.0);
-        let stepped = floor(n_dot_l * bands) / (bands - 1.0);
-        return surface.albedo * radiance * clamp(stepped, 0.0, 1.0);
-    }
+        if (surface.shading_model == SHADING_LAMBERT) {
+            return surface.albedo * radiance * n_dot_l;
+        }
 
-    if (surface.shading_model == SHADING_PHONG) {
+        if (surface.shading_model == SHADING_TOON) {
+            // Diffuse quantised into bands, which is the whole of the cel look.
+            // The band count rides in shininess, free here because only the Phong
+            // model reads it and a material is one model at a time.
+            let bands = max(floor(surface.shininess), 2.0);
+            let stepped = floor(n_dot_l * bands) / (bands - 1.0);
+            return surface.albedo * radiance * clamp(stepped, 0.0, 1.0);
+        }
+
+        if (surface.shading_model == SHADING_PHONG) {
+            let half_vector = normalize(to_light + view);
+            let specular_term = pow(max(dot(surface.normal, half_vector), 0.0), surface.shininess);
+            return (surface.albedo + surface.specular * specular_term) * radiance * n_dot_l;
+        }
+
+        // Cook-Torrance microfacet BRDF.
+        let f0 = surface_f0(surface);
         let half_vector = normalize(to_light + view);
-        let specular_term = pow(max(dot(surface.normal, half_vector), 0.0), surface.shininess);
-        return (surface.albedo + surface.specular * specular_term) * radiance * n_dot_l;
+        let n_dot_v = max(dot(surface.normal, view), 1e-4);
+        let n_dot_h = max(dot(surface.normal, half_vector), 0.0);
+        let v_dot_h = max(dot(view, half_vector), 0.0);
+
+        var d = distribution_ggx(n_dot_h, surface.roughness);
+        if (TN_EXTENDED && abs(surface.anisotropy) > 0.001 && length(surface.tangent) > 1.0e-4) {
+            // Orthonormalise against the shading normal, which a normal map moves.
+            let tangent = normalize(surface.tangent - surface.normal * dot(surface.normal, surface.tangent));
+            let bitangent = cross(surface.normal, tangent);
+            // Widen one axis and narrow the other, keeping the mean roughness, so
+            // turning anisotropy up does not also make the surface look rougher.
+            let stretch = sqrt(1.0 - clamp(abs(surface.anisotropy), 0.0, 0.98));
+            let along = select(surface.roughness / stretch, surface.roughness * stretch, surface.anisotropy < 0.0);
+            let across = select(surface.roughness * stretch, surface.roughness / stretch, surface.anisotropy < 0.0);
+            d = distribution_ggx_anisotropic(
+                n_dot_h,
+                dot(tangent, half_vector),
+                dot(bitangent, half_vector),
+                clamp(along, 0.01, 1.0),
+                clamp(across, 0.01, 1.0),
+            );
+        }
+        let g = geometry_smith(n_dot_v, n_dot_l, surface.roughness);
+        let f = iridescent_fresnel(surface, f0, v_dot_h);
+
+        let specular = (d * g * f) / max(4.0 * n_dot_v * n_dot_l, 1e-4);
+        let kd = (vec3<f32>(1.0) - f) * (1.0 - surface.metallic);
+        let diffuse = kd * surface.albedo / PI;
+        var result = diffuse + specular;
+
+        // Cloth: a wide retroreflective lobe over the top, strongest at the rim.
+        if (TN_EXTENDED && any(surface.sheen > vec3<f32>(0.0))) {
+            let sheen_d = distribution_charlie(n_dot_h, surface.sheen_roughness);
+            let sheen_v = visibility_sheen(n_dot_v, n_dot_l);
+            result = result + surface.sheen * sheen_d * sheen_v;
+        }
+
+        // A clear lacquer over everything: its own narrow lobe, always dielectric,
+        // and what it reflects it also takes away from the layer underneath.
+        if (TN_EXTENDED && surface.clearcoat > 0.0) {
+            let coat_roughness = clamp(surface.clearcoat_roughness, 0.03, 1.0);
+            let coat_d = distribution_ggx(n_dot_h, coat_roughness);
+            let coat_g = geometry_smith(n_dot_v, n_dot_l, coat_roughness);
+            // 0.04 is the Fresnel reflectance of a clear coat at normal incidence.
+            let coat_f = 0.04 + 0.96 * pow(clamp(1.0 - v_dot_h, 0.0, 1.0), 5.0);
+            let coat = (coat_d * coat_g * coat_f) / max(4.0 * n_dot_v * n_dot_l, 1e-4);
+            let attenuation_coat = 1.0 - surface.clearcoat * coat_f;
+            result = result * attenuation_coat + vec3<f32>(coat * surface.clearcoat);
+        }
+
+        total = total + result * radiance * n_dot_l;
     }
 
-    // Cook-Torrance microfacet BRDF.
-    let f0 = surface_f0(surface);
-    let half_vector = normalize(to_light + view);
-    let n_dot_v = max(dot(surface.normal, view), 1e-4);
-    let n_dot_h = max(dot(surface.normal, half_vector), 0.0);
-    let v_dot_h = max(dot(view, half_vector), 0.0);
-
-    var d = distribution_ggx(n_dot_h, surface.roughness);
-    if (TN_EXTENDED && abs(surface.anisotropy) > 0.001 && length(surface.tangent) > 1.0e-4) {
-        // Orthonormalise against the shading normal, which a normal map moves.
-        let tangent = normalize(surface.tangent - surface.normal * dot(surface.normal, surface.tangent));
-        let bitangent = cross(surface.normal, tangent);
-        // Widen one axis and narrow the other, keeping the mean roughness, so
-        // turning anisotropy up does not also make the surface look rougher.
-        let stretch = sqrt(1.0 - clamp(abs(surface.anisotropy), 0.0, 0.98));
-        let along = select(surface.roughness / stretch, surface.roughness * stretch, surface.anisotropy < 0.0);
-        let across = select(surface.roughness * stretch, surface.roughness / stretch, surface.anisotropy < 0.0);
-        d = distribution_ggx_anisotropic(
-            n_dot_h,
-            dot(tangent, half_vector),
-            dot(bitangent, half_vector),
-            clamp(along, 0.01, 1.0),
-            clamp(across, 0.01, 1.0),
-        );
-    }
-    let g = geometry_smith(n_dot_v, n_dot_l, surface.roughness);
-    let f = iridescent_fresnel(surface, f0, v_dot_h);
-
-    let specular = (d * g * f) / max(4.0 * n_dot_v * n_dot_l, 1e-4);
-    let kd = (vec3<f32>(1.0) - f) * (1.0 - surface.metallic);
-    let diffuse = kd * surface.albedo / PI;
-    var result = diffuse + specular;
-
-    // Cloth: a wide retroreflective lobe over the top, strongest at the rim.
-    if (TN_EXTENDED && any(surface.sheen > vec3<f32>(0.0))) {
-        let sheen_d = distribution_charlie(n_dot_h, surface.sheen_roughness);
-        let sheen_v = visibility_sheen(n_dot_v, n_dot_l);
-        result = result + surface.sheen * sheen_d * sheen_v;
+    // Thin-surface translucency (leaves, curtains, paper): light passing through
+    // from behind illuminates the surface without making objects behind visible.
+    if (TN_EXTENDED && surface.translucency > 0.0 && surface.shading_model == SHADING_PBR) {
+        let back_radiance = light.color.rgb * light.color.w * attenuation * visibility;
+        let back_diffuse = max(dot(-surface.normal, to_light), 0.0);
+        let scatter_dir = normalize(to_light + surface.normal * 0.35);
+        let forward_scatter = pow(clamp(dot(view, -scatter_dir), 0.0, 1.0), 4.0);
+        let trans_term = (back_diffuse * 0.65 + forward_scatter * 0.85) * (1.0 - surface.metallic) / PI;
+        total = total + surface.albedo * surface.translucency_color * surface.translucency * trans_term * back_radiance;
     }
 
-    // A clear lacquer over everything: its own narrow lobe, always dielectric,
-    // and what it reflects it also takes away from the layer underneath.
-    if (TN_EXTENDED && surface.clearcoat > 0.0) {
-        let coat_roughness = clamp(surface.clearcoat_roughness, 0.03, 1.0);
-        let coat_d = distribution_ggx(n_dot_h, coat_roughness);
-        let coat_g = geometry_smith(n_dot_v, n_dot_l, coat_roughness);
-        // 0.04 is the Fresnel reflectance of a clear coat at normal incidence.
-        let coat_f = 0.04 + 0.96 * pow(clamp(1.0 - v_dot_h, 0.0, 1.0), 5.0);
-        let coat = (coat_d * coat_g * coat_f) / max(4.0 * n_dot_v * n_dot_l, 1e-4);
-        let attenuation = 1.0 - surface.clearcoat * coat_f;
-        result = result * attenuation + vec3<f32>(coat * surface.clearcoat);
+    // Subsurface scattering (skin, wax, jade): light wraps softly past the
+    // shadow terminator and scatters forward through thin regions tinted by
+    // the subsurface scatter colour.
+    if (TN_EXTENDED && surface.subsurface > 0.0 && surface.shading_model == SHADING_PBR) {
+        let sss_radiance = light.color.rgb * light.color.w * attenuation * mix(0.2, 1.0, visibility);
+        let wrap = clamp(surface.subsurface_radius, 0.05, 2.0);
+        let wrap_ndl = clamp((n_dot_l + wrap) / (1.0 + wrap), 0.0, 1.0);
+        let sss_wrap = max(wrap_ndl - max(n_dot_l, 0.0), 0.0);
+        let sss_dir = normalize(to_light + surface.normal * 0.45);
+        let sss_back = pow(clamp(dot(view, -sss_dir), 0.0, 1.0), 3.0) * exp(-max(surface.thickness, 0.0));
+        let sss_term = (sss_wrap * 0.85 + sss_back * 0.5) * (1.0 - surface.metallic) / PI;
+        total = total + surface.albedo * surface.subsurface_color * surface.subsurface * sss_term * sss_radiance;
     }
 
-    return result * radiance * n_dot_l;
+    return total;
 }
 
 /// What the opaque pass left at a point on screen. Only meaningful inside the
@@ -743,6 +859,33 @@ fn scene_color_at(uv: vec2<f32>) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(scene_color_texture, 0));
     let texel = vec2<i32>(clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * (size - vec2<f32>(1.0)));
     return textureLoad(scene_color_texture, texel, 0).rgb;
+}
+
+/// Parallax box projection for a local reflection probe.
+fn box_project_reflection(world_pos: vec3<f32>, refl_dir: vec3<f32>) -> vec3<f32> {
+    if (frame.probe_position.w < 0.5) {
+        return refl_dir;
+    }
+    let safe_dir = select(refl_dir, vec3<f32>(1.0e-5), abs(refl_dir) < vec3<f32>(1.0e-5));
+    let inv_dir = vec3<f32>(1.0) / safe_dir;
+    let t_max = (frame.probe_box_max.xyz - world_pos) * inv_dir;
+    let t_min = (frame.probe_box_min.xyz - world_pos) * inv_dir;
+    let largest = max(t_max, t_min);
+    let dist = min(min(largest.x, largest.y), largest.z);
+    let hit = world_pos + refl_dir * max(dist, 0.0);
+    return normalize(hit - frame.probe_position.xyz);
+}
+
+/// Smooth influence weight (0..1) of the active local reflection probe at `world_pos`.
+fn reflection_probe_weight(world_pos: vec3<f32>) -> f32 {
+    if (frame.probe_box_min.w < 0.5) {
+        return 0.0;
+    }
+    let blend = max(frame.probe_extra.x, 0.001);
+    let d_min = world_pos - frame.probe_box_min.xyz;
+    let d_max = frame.probe_box_max.xyz - world_pos;
+    let inside = min(min(min(d_min.x, d_max.x), min(d_min.y, d_max.y)), min(d_min.z, d_max.z));
+    return clamp(inside / blend, 0.0, 1.0);
 }
 
 /// Full lighting of a surface: every light with its shadow, SSAO, ambient,
@@ -810,6 +953,8 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
     }
 
     var ambient = ambient_light * surface.albedo * surface.occlusion;
+    // Baked lightmap irradiance: precomputed direct + bounce GI, cheap at runtime.
+    ambient = ambient + surface.baked_light * surface.albedo * (1.0 - surface.metallic);
 
     // Glass: what is behind the surface, bent by the refraction and tinted by
     // how far the light travelled through it. This replaces the diffuse rather
@@ -828,22 +973,46 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
     }
 
     // Image based lighting: from the equirectangular environment map when there
-    // is one, and otherwise from the procedural sky, so a mirror standing under
-    // a generated sky reflects that sky rather than nothing at all.
+    // is one, from the local reflection probe inside its box, and otherwise from
+    // the procedural sky, so a mirror standing under a generated sky or in a
+    // probed room reflects its surroundings rather than nothing at all.
     let has_environment = frame.misc.y > 0.5;
     let has_procedural_sky = frame.sky_sun.w > 1.5;
-    if (TN_IBL && (has_environment || has_procedural_sky) && surface.shading_model == SHADING_PBR) {
+    let has_reflection_probe = frame.probe_box_min.w > 0.5;
+    if (TN_IBL && (has_environment || has_procedural_sky || has_reflection_probe) && surface.shading_model == SHADING_PBR) {
         let f0 = surface_f0(surface);
         let n_dot_v = max(dot(surface.normal, view), 1e-4);
         let reflected = reflect(-view, surface.normal);
-        var irradiance: vec3<f32>;
-        var prefiltered: vec3<f32>;
+        var irradiance = vec3<f32>(0.0);
+        var prefiltered = vec3<f32>(0.0);
         if (has_environment) {
             irradiance = sample_environment(surface.normal, 6.0) * frame.fog_params.w;
             prefiltered = sample_environment(reflected, surface.roughness * 6.0) * frame.fog_params.w;
-        } else {
+        } else if (has_procedural_sky) {
             irradiance = sky_radiance(surface.normal, 1.0);
             prefiltered = sky_radiance(reflected, surface.roughness);
+        }
+        if (has_reflection_probe) {
+            let weight = reflection_probe_weight(world_position);
+            if (weight > 0.001) {
+                let probe_dir = box_project_reflection(world_position, reflected);
+                let probe_spec = textureSampleLevel(
+                    reflection_probe_cube,
+                    environment_sampler,
+                    probe_dir,
+                    surface.roughness * 5.0,
+                ).rgb * frame.probe_box_max.w;
+                prefiltered = mix(prefiltered, probe_spec, weight);
+                if (!has_environment && !has_procedural_sky) {
+                    let probe_diff = textureSampleLevel(
+                        reflection_probe_cube,
+                        environment_sampler,
+                        surface.normal,
+                        5.0,
+                    ).rgb * frame.probe_box_max.w;
+                    irradiance = mix(irradiance, probe_diff, weight);
+                }
+            }
         }
         var f = fresnel_schlick_roughness(n_dot_v, f0, surface.roughness);
         if (TN_EXTENDED && surface.iridescence > 0.0) {

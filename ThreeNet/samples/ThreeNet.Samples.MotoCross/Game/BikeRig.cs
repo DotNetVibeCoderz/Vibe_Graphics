@@ -24,9 +24,25 @@ public sealed class BikeRig
 
     public BikeRig(Scene scene)
     {
-        Material plastic = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.72f, 0.09f, 0.06f, 1f), 0.15f, 0.28f));
-        Material plasticWhite = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.86f, 0.87f, 0.9f, 1f), 0.1f, 0.25f));
-        Material chrome = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.78f, 0.79f, 0.82f, 1f), 0.95f, 0.18f));
+        Material plastic = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.72f, 0.09f, 0.06f, 1f), 0.12f, 0.24f) with
+        {
+            Clearcoat = 0.85f,
+            ClearcoatRoughness = 0.12f,
+            Subsurface = 0.25f,
+            SubsurfaceColor = new Vector3(1f, 0.22f, 0.08f),
+            SubsurfaceRadius = 0.45f,
+        });
+        Material plasticWhite = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.86f, 0.87f, 0.9f, 1f), 0.1f, 0.25f) with
+        {
+            Clearcoat = 0.7f,
+            ClearcoatRoughness = 0.15f,
+            Subsurface = 0.18f,
+            SubsurfaceColor = new Vector3(1f, 0.92f, 0.82f),
+        });
+        Material chrome = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.78f, 0.79f, 0.82f, 1f), 0.95f, 0.14f) with
+        {
+            Anisotropy = 0.45f,
+        });
         Material engineMetal = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.45f, 0.46f, 0.48f, 1f), 0.8f, 0.4f));
         Material rubber = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.04f, 0.04f, 0.05f, 1f), 0f, 0.92f));
         Material gearFabric = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.10f, 0.22f, 0.55f, 1f), 0f, 0.7f));

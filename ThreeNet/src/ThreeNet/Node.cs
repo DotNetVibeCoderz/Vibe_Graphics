@@ -149,6 +149,51 @@ public sealed class Node : IEquatable<Node>
         }
     }
 
+    /// <summary>Projected decal attached to this node, if any.</summary>
+    public Decal? Decal
+    {
+        get
+        {
+            int status = NativeMethods.tn_node_get_decal(Scene.Handle, Id, out NativeDecalDesc desc);
+            return status == NativeStatus.Ok ? ThreeNet.Decal.FromNative(Scene, desc) : null;
+        }
+        set
+        {
+            if (value is { } decal)
+            {
+                NativeDecalDesc desc = decal.ToNative();
+                NativeError.Check(NativeMethods.tn_node_set_decal(Scene.Handle, Id, in desc));
+            }
+            else
+            {
+                NativeError.Check(NativeMethods.tn_node_clear_decal(Scene.Handle, Id));
+            }
+        }
+    }
+
+    /// <summary>Local reflection probe attached to this node, if any.</summary>
+    public ReflectionProbe? ReflectionProbe
+    {
+        get
+        {
+            int status = NativeMethods.tn_node_get_reflection_probe(
+                Scene.Handle, Id, out NativeReflectionProbeDesc desc);
+            return status == NativeStatus.Ok ? ThreeNet.ReflectionProbe.FromNative(Scene, desc) : null;
+        }
+        set
+        {
+            if (value is { } probe)
+            {
+                NativeReflectionProbeDesc desc = probe.ToNative();
+                NativeError.Check(NativeMethods.tn_node_set_reflection_probe(Scene.Handle, Id, in desc));
+            }
+            else
+            {
+                NativeError.Check(NativeMethods.tn_node_clear_reflection_probe(Scene.Handle, Id));
+            }
+        }
+    }
+
     /// <summary>Parent node, or null for the root.</summary>
     public Node? Parent
     {

@@ -15,7 +15,10 @@ use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_void};
 
 use crate::animation::{AnimationClip, AnimationPlayer, Channel, Interpolation, TargetPath};
-use crate::renderer::{DebugView, RenderPath};
+use crate::decal::Decal;
+use crate::lightmap::LightmapOptions;
+use crate::reflection_probe::ReflectionProbe;
+use crate::renderer::{DebugView, RayTracingMode, RenderPath, UpscalingMode};
 use crate::shader::{CustomShader, ShaderLanguage};
 use crate::camera::{Camera, Projection};
 use crate::error::Error;
@@ -291,6 +294,26 @@ pub struct TnMaterialDesc {
     pub anisotropy: f32,
     /// Turns the grain within the tangent plane, in radians.
     pub anisotropy_rotation: f32,
+    /// Parallax occlusion mapping depth scale; 0 disables parallax mapping.
+    pub parallax_scale: f32,
+    /// Parallax occlusion mapping layer steps (4-64).
+    pub parallax_steps: u32,
+    /// Vertex displacement amplitude along the vertex normal; 0 disables displacement.
+    pub displacement_scale: f32,
+    /// Midpoint height value that maps to zero displacement.
+    pub displacement_bias: f32,
+    /// Thin-surface backlit translucency (leaves, curtains, paper), 0..1.
+    pub translucency: f32,
+    /// Tint applied to light transmitted through a translucent surface.
+    pub translucency_color: TnVec3,
+    /// Subsurface scattering strength (skin, wax), 0..1.
+    pub subsurface: f32,
+    /// Chromatic scatter colour bleeding across shadow terminators.
+    pub subsurface_color: TnVec3,
+    /// Wrap width / scattering softness for subsurface scattering.
+    pub subsurface_radius: f32,
+    /// Multiplier applied to baked lightmap irradiance.
+    pub lightmap_intensity: f32,
     pub normal_scale: f32,
     pub occlusion_strength: f32,
     pub alpha_cutoff: f32,
@@ -308,6 +331,10 @@ pub struct TnMaterialDesc {
     pub occlusion_texture: u32,
     /// A texture the built-in shading never reads, for custom shaders.
     pub custom_texture: u32,
+    /// Height / displacement map texture id (`0` = none).
+    pub height_texture: u32,
+    /// Baked lightmap texture id (`0` = none).
+    pub lightmap_texture: u32,
     /// Custom shader id, `0` for the built-in shading.
     pub shader: u32,
     /// Free parameters exposed to custom shaders as `custom0`..`custom3`.
@@ -346,6 +373,16 @@ impl From<Material> for TnMaterialDesc {
             iridescence_thickness: value.iridescence_thickness,
             anisotropy: value.anisotropy,
             anisotropy_rotation: value.anisotropy_rotation,
+            parallax_scale: value.parallax_scale,
+            parallax_steps: value.parallax_steps,
+            displacement_scale: value.displacement_scale,
+            displacement_bias: value.displacement_bias,
+            translucency: value.translucency,
+            translucency_color: value.translucency_color.into(),
+            subsurface: value.subsurface,
+            subsurface_color: value.subsurface_color.into(),
+            subsurface_radius: value.subsurface_radius,
+            lightmap_intensity: value.lightmap_intensity,
             normal_scale: value.normal_scale,
             occlusion_strength: value.occlusion_strength,
             alpha_cutoff: value.alpha_cutoff,
@@ -361,6 +398,8 @@ impl From<Material> for TnMaterialDesc {
             emissive_texture: value.textures.emissive.unwrap_or(0),
             occlusion_texture: value.textures.occlusion.unwrap_or(0),
             custom_texture: value.textures.custom.unwrap_or(0),
+            height_texture: value.textures.height.unwrap_or(0),
+            lightmap_texture: value.textures.lightmap.unwrap_or(0),
             shader: value.shader.unwrap_or(0),
             custom: value.custom,
         }
@@ -393,6 +432,16 @@ impl TnMaterialDesc {
         material.iridescence_thickness = self.iridescence_thickness.max(0.0);
         material.anisotropy = self.anisotropy.clamp(-1.0, 1.0);
         material.anisotropy_rotation = self.anisotropy_rotation;
+        material.parallax_scale = self.parallax_scale.max(0.0);
+        material.parallax_steps = self.parallax_steps.clamp(4, 64);
+        material.displacement_scale = self.displacement_scale;
+        material.displacement_bias = self.displacement_bias;
+        material.translucency = self.translucency.clamp(0.0, 1.0);
+        material.translucency_color = self.translucency_color.into();
+        material.subsurface = self.subsurface.clamp(0.0, 1.0);
+        material.subsurface_color = self.subsurface_color.into();
+        material.subsurface_radius = self.subsurface_radius.clamp(0.05, 2.0);
+        material.lightmap_intensity = self.lightmap_intensity.max(0.0);
         material.normal_scale = self.normal_scale;
         material.occlusion_strength = self.occlusion_strength;
         material.alpha_cutoff = self.alpha_cutoff;
@@ -409,6 +458,8 @@ impl TnMaterialDesc {
             emissive: slot(self.emissive_texture),
             occlusion: slot(self.occlusion_texture),
             custom: slot(self.custom_texture),
+            height: slot(self.height_texture),
+            lightmap: slot(self.lightmap_texture),
         };
         material.shader = slot(self.shader);
         material.custom = self.custom;
@@ -630,6 +681,8 @@ pub struct TnRendererDesc {
     pub shadow_distance: f32,
     pub shadow_cascades: u32,
     pub shadow_softness: u32,
+    pub shadow_pcss: i32,
+    pub shadow_light_size: f32,
     pub ssao: i32,
     pub ssao_radius: f32,
     pub ssao_intensity: f32,
@@ -679,6 +732,43 @@ pub struct TnRendererDesc {
     pub clip_planes: [TnVec4; 4],
     /// How many of `clip_planes` are live, 0 to 4.
     pub clip_plane_count: u32,
+    /// Screen-space global illumination (real-time diffuse bounce light).
+    pub ssgi: i32,
+    pub ssgi_intensity: f32,
+    pub ssgi_radius: f32,
+    pub ssgi_steps: u32,
+    pub ssgi_rays: u32,
+    /// Volumetric lighting & fog (god rays).
+    pub volumetric_fog: i32,
+    pub volumetric_fog_density: f32,
+    pub volumetric_fog_anisotropy: f32,
+    pub volumetric_fog_intensity: f32,
+    pub volumetric_fog_steps: u32,
+    pub volumetric_fog_max_distance: f32,
+    pub volumetric_fog_height_falloff: f32,
+    pub volumetric_fog_color: TnVec3,
+    /// GPU compute BVH ray tracing mode.
+    pub ray_tracing: u32,
+    pub ray_tracing_bounces: u32,
+    pub ray_tracing_samples: u32,
+    pub ray_tracing_max_distance: f32,
+    pub ray_tracing_reflection_strength: f32,
+    pub ray_tracing_gi_strength: f32,
+    pub ray_tracing_shadow_strength: f32,
+    /// Temporal anti-aliasing (TAA).
+    pub taa: i32,
+    pub taa_blend_factor: f32,
+    pub taa_sharpness: f32,
+    /// Radial lens chromatic aberration strength; 0 is off.
+    pub chromatic_aberration: f32,
+    /// Smart resolution upscaling mode (0=Off, 1=Bilinear, 2=Fsr1, 3=Temporal).
+    pub upscaling: u32,
+    /// Internal 3D render scale (`0.25..1.0`).
+    pub render_scale: f32,
+    /// Sharpening strength (`0..1`) for FSR1 / Temporal upscaling.
+    pub upscale_sharpness: f32,
+    /// Conservative Hi-Z occlusion culling.
+    pub occlusion_culling: i32,
 }
 
 impl From<TnRendererDesc> for RendererConfig {
@@ -701,6 +791,8 @@ impl From<TnRendererDesc> for RendererConfig {
             shadow_distance: value.shadow_distance,
             shadow_cascades: value.shadow_cascades,
             shadow_softness: value.shadow_softness,
+            shadow_pcss: value.shadow_pcss != 0,
+            shadow_light_size: value.shadow_light_size,
             ssao: value.ssao != 0,
             ssao_radius: value.ssao_radius,
             ssao_intensity: value.ssao_intensity,
@@ -734,6 +826,38 @@ impl From<TnRendererDesc> for RendererConfig {
             brightness: value.brightness,
             clip_planes: value.clip_planes.map(|p| [p.x, p.y, p.z, p.w]),
             clip_plane_count: (value.clip_plane_count as usize).min(4),
+            ssgi: value.ssgi != 0,
+            ssgi_intensity: value.ssgi_intensity,
+            ssgi_radius: value.ssgi_radius,
+            ssgi_steps: value.ssgi_steps,
+            ssgi_rays: value.ssgi_rays,
+            volumetric_fog: value.volumetric_fog != 0,
+            volumetric_fog_density: value.volumetric_fog_density,
+            volumetric_fog_anisotropy: value.volumetric_fog_anisotropy,
+            volumetric_fog_intensity: value.volumetric_fog_intensity,
+            volumetric_fog_steps: value.volumetric_fog_steps,
+            volumetric_fog_max_distance: value.volumetric_fog_max_distance,
+            volumetric_fog_height_falloff: value.volumetric_fog_height_falloff,
+            volumetric_fog_color: [
+                value.volumetric_fog_color.x,
+                value.volumetric_fog_color.y,
+                value.volumetric_fog_color.z,
+            ],
+            ray_tracing: RayTracingMode::from_u32(value.ray_tracing),
+            ray_tracing_bounces: value.ray_tracing_bounces,
+            ray_tracing_samples: value.ray_tracing_samples,
+            ray_tracing_max_distance: value.ray_tracing_max_distance,
+            ray_tracing_reflection_strength: value.ray_tracing_reflection_strength,
+            ray_tracing_gi_strength: value.ray_tracing_gi_strength,
+            ray_tracing_shadow_strength: value.ray_tracing_shadow_strength,
+            taa: value.taa != 0,
+            taa_blend_factor: value.taa_blend_factor,
+            taa_sharpness: value.taa_sharpness,
+            chromatic_aberration: value.chromatic_aberration,
+            upscaling: UpscalingMode::from_u32(value.upscaling),
+            render_scale: value.render_scale,
+            upscale_sharpness: value.upscale_sharpness,
+            occlusion_culling: value.occlusion_culling != 0,
         }
     }
 }
@@ -5549,4 +5673,279 @@ pub unsafe extern "C" fn tn_xr_session_get_info(
     }
     let text = format!("{}|{}", info.runtime_name.replace('|', "/"), info.system_name.replace('|', "/"));
     unsafe { copy_string(&text, buffer, capacity) }
+}
+
+// ------------------------------------------------ decals, reflection probes, lightmaps
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TnDecalDesc {
+    pub base_color: TnVec4,
+    pub base_color_texture: u32,
+    pub normal_texture: u32,
+    pub emissive: TnVec3,
+    pub opacity: f32,
+    pub roughness: f32,
+    pub metallic: f32,
+    pub fade_angle: f32,
+    pub normal_strength: f32,
+    pub size: TnVec3,
+    pub enabled: i32,
+}
+
+impl From<TnDecalDesc> for Decal {
+    fn from(v: TnDecalDesc) -> Self {
+        let slot = |id: u32| (id != 0).then_some(id);
+        Decal {
+            base_color: v.base_color.into(),
+            base_color_texture: slot(v.base_color_texture),
+            normal_texture: slot(v.normal_texture),
+            emissive: v.emissive.into(),
+            opacity: v.opacity.clamp(0.0, 1.0),
+            roughness: v.roughness.clamp(0.04, 1.0),
+            metallic: v.metallic.clamp(0.0, 1.0),
+            fade_angle: v.fade_angle.clamp(0.0, 0.95),
+            normal_strength: v.normal_strength.clamp(0.0, 2.0),
+            size: v.size.into(),
+            enabled: v.enabled != 0,
+        }
+    }
+}
+
+impl From<Decal> for TnDecalDesc {
+    fn from(v: Decal) -> Self {
+        Self {
+            base_color: v.base_color.into(),
+            base_color_texture: v.base_color_texture.unwrap_or(0),
+            normal_texture: v.normal_texture.unwrap_or(0),
+            emissive: v.emissive.into(),
+            opacity: v.opacity,
+            roughness: v.roughness,
+            metallic: v.metallic,
+            fade_angle: v.fade_angle,
+            normal_strength: v.normal_strength,
+            size: v.size.into(),
+            enabled: i32::from(v.enabled),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TnReflectionProbeDesc {
+    pub texture: u32,
+    pub box_extents: TnVec3,
+    pub intensity: f32,
+    pub blend_distance: f32,
+    pub box_projection: i32,
+    pub enabled: i32,
+}
+
+impl From<TnReflectionProbeDesc> for ReflectionProbe {
+    fn from(v: TnReflectionProbeDesc) -> Self {
+        ReflectionProbe {
+            texture: (v.texture != 0).then_some(v.texture),
+            box_extents: v.box_extents.into(),
+            intensity: v.intensity.max(0.0),
+            blend_distance: v.blend_distance.max(0.001),
+            box_projection: v.box_projection != 0,
+            enabled: v.enabled != 0,
+        }
+    }
+}
+
+impl From<ReflectionProbe> for TnReflectionProbeDesc {
+    fn from(v: ReflectionProbe) -> Self {
+        Self {
+            texture: v.texture.unwrap_or(0),
+            box_extents: v.box_extents.into(),
+            intensity: v.intensity,
+            blend_distance: v.blend_distance,
+            box_projection: i32::from(v.box_projection),
+            enabled: i32::from(v.enabled),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TnLightmapDesc {
+    pub width: u32,
+    pub height: u32,
+    pub samples: u32,
+    pub bounces: u32,
+    pub direct_lighting: i32,
+    pub ambient_occlusion: i32,
+    pub ao_distance: f32,
+    pub shadow_softness: f32,
+    pub dilation_pixels: u32,
+    pub hdr: i32,
+}
+
+impl From<TnLightmapDesc> for LightmapOptions {
+    fn from(v: TnLightmapDesc) -> Self {
+        LightmapOptions {
+            width: v.width,
+            height: v.height,
+            samples: v.samples,
+            bounces: v.bounces,
+            direct_lighting: v.direct_lighting != 0,
+            ambient_occlusion: v.ambient_occlusion != 0,
+            ao_distance: v.ao_distance,
+            shadow_softness: v.shadow_softness,
+            dilation_pixels: v.dilation_pixels,
+            hdr: v.hdr != 0,
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_set_decal(
+    scene: *mut Scene,
+    node_id: u32,
+    desc: *const TnDecalDesc,
+) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(desc) = (unsafe { desc.as_ref() }) else {
+        set_last_error("decal descriptor is null");
+        return status::NULL_POINTER;
+    };
+    let Some(node) = scene.node_mut(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    node.decal = Some(Decal::from(*desc));
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_get_decal(
+    scene: *const Scene,
+    node_id: u32,
+    out_desc: *mut TnDecalDesc,
+) -> i32 {
+    let Some(scene) = (unsafe { scene.as_ref() }) else {
+        set_last_error("scene pointer is null");
+        return status::NULL_POINTER;
+    };
+    let Some(out) = (unsafe { out_desc.as_mut() }) else {
+        set_last_error("output descriptor is null");
+        return status::NULL_POINTER;
+    };
+    let Some(node) = scene.node(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    let Some(decal) = node.decal else {
+        return status::INVALID_HANDLE;
+    };
+    *out = TnDecalDesc::from(decal);
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_clear_decal(scene: *mut Scene, node_id: u32) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(node) = scene.node_mut(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    node.decal = None;
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_set_reflection_probe(
+    scene: *mut Scene,
+    node_id: u32,
+    desc: *const TnReflectionProbeDesc,
+) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(desc) = (unsafe { desc.as_ref() }) else {
+        set_last_error("reflection probe descriptor is null");
+        return status::NULL_POINTER;
+    };
+    let Some(node) = scene.node_mut(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    node.reflection_probe = Some(ReflectionProbe::from(*desc));
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_get_reflection_probe(
+    scene: *const Scene,
+    node_id: u32,
+    out_desc: *mut TnReflectionProbeDesc,
+) -> i32 {
+    let Some(scene) = (unsafe { scene.as_ref() }) else {
+        set_last_error("scene pointer is null");
+        return status::NULL_POINTER;
+    };
+    let Some(out) = (unsafe { out_desc.as_mut() }) else {
+        set_last_error("output descriptor is null");
+        return status::NULL_POINTER;
+    };
+    let Some(node) = scene.node(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    let Some(probe) = node.reflection_probe else {
+        return status::INVALID_HANDLE;
+    };
+    *out = TnReflectionProbeDesc::from(probe);
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_clear_reflection_probe(scene: *mut Scene, node_id: u32) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(node) = scene.node_mut(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    node.reflection_probe = None;
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_scene_bake_lightmap(
+    scene: *mut Scene,
+    target_node: u32,
+    desc: *const TnLightmapDesc,
+    out_texture: *mut u32,
+) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(out) = (unsafe { out_texture.as_mut() }) else {
+        set_last_error("output texture pointer is null");
+        return status::NULL_POINTER;
+    };
+    let options = match unsafe { desc.as_ref() } {
+        Some(d) => LightmapOptions::from(*d),
+        None => LightmapOptions::default(),
+    };
+    match crate::lightmap::bake_lightmap(scene, target_node, options) {
+        Ok(id) => {
+            *out = id;
+            status::OK
+        }
+        Err(error) => fail(error),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_renderer_bake_reflection_probe(
+    renderer: *mut Renderer,
+    scene: *mut Scene,
+    probe_node: u32,
+    out_texture: *mut u32,
+) -> i32 {
+    let renderer = renderer_ref!(renderer);
+    let scene = scene_ref!(scene);
+    let Some(out) = (unsafe { out_texture.as_mut() }) else {
+        set_last_error("output texture pointer is null");
+        return status::NULL_POINTER;
+    };
+    match renderer.bake_reflection_probe(scene, probe_node) {
+        Ok(id) => {
+            *out = id;
+            status::OK
+        }
+        Err(error) => fail(error),
+    }
 }

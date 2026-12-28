@@ -2,11 +2,13 @@
 //! resource arenas (geometry, material, texture) shared by the renderer.
 
 use crate::camera::Camera;
+use crate::decal::Decal;
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
 use crate::light::Light;
 use crate::material::Material;
 use crate::math::{Aabb, Mat4, Transform, Vec3};
+use crate::reflection_probe::ReflectionProbe;
 use crate::shader::CustomShader;
 use crate::texture::Texture;
 
@@ -132,6 +134,10 @@ pub struct Node {
     pub mesh: Option<MeshBinding>,
     pub light: Option<Light>,
     pub camera: Option<Camera>,
+    /// Optional projected decal attached to this node.
+    pub decal: Option<Decal>,
+    /// Optional local reflection probe attached to this node.
+    pub reflection_probe: Option<ReflectionProbe>,
     /// Blend shape weights for the mesh on this node, one per morph target.
     ///
     /// Deformation happens on the CPU and writes into the geometry, so two nodes
@@ -193,6 +199,8 @@ impl Default for Node {
             mesh: None,
             light: None,
             camera: None,
+            decal: None,
+            reflection_probe: None,
             morph_weights: Vec::new(),
             parent: None,
             children: Vec::new(),
@@ -436,6 +444,8 @@ impl Scene {
                 mesh: node.mesh,
                 light: node.light,
                 camera: node.camera,
+                decal: node.decal,
+                reflection_probe: node.reflection_probe,
                 // A clone starts from the same expression as the original.
                 morph_weights: node.morph_weights.clone(),
                 lod: node.lod.clone(),

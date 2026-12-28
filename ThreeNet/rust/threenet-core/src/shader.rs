@@ -108,8 +108,17 @@ pub struct CustomShader {
 
 /// How a hook can reach the lobes that `TN_EXTENDED` switches: by the name of a
 /// field, or by building a whole `Surface` itself.
-const EXTENDED_NAMES: [&str; 7] =
-    [".clearcoat", ".sheen", ".anisotropy", ".tangent", ".transmission", ".iridescence", "Surface("];
+const EXTENDED_NAMES: [&str; 9] = [
+    ".clearcoat",
+    ".sheen",
+    ".anisotropy",
+    ".tangent",
+    ".transmission",
+    ".iridescence",
+    ".translucency",
+    ".subsurface",
+    "Surface(",
+];
 
 impl CustomShader {
     /// Translates (if needed) and validates the hooks against both passes.

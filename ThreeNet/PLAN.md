@@ -25,7 +25,16 @@ Made by Gravicode Studios, led by Kang Fadhil.
 | SSAO | ✅ | Normal/depth prepass, half res hemisphere kernel, bilateral blur |
 | Depth of field, motion blur | ✅ | Golden angle bokeh DoF, depth reprojection camera motion blur (HDR, both paths) |
 | Deferred renderer | ✅ | `RenderPath.Deferred`: 5 target G-buffer + fullscreen lighting, up to 128 lights; transparents forward |
-| Shadow maps | ✅ | Directional cascades (up to 4), spot, and point lights with cube maps (six faces); PCF, up to 16 layers allocated on demand, per node cast/receive |
+| Shadow maps | ✅ | Directional cascades (up to 4), spot, and point lights with cube maps (six faces); PCF and PCSS contact-hardening soft shadows (`ShadowPcss`), up to 16 layers allocated on demand, per node cast/receive |
+| Height / displacement & parallax mapping | ✅ | `MaterialOptions.HeightMap`: vertex displacement (`DisplacementScale`/`Bias`) changing silhouette + steep Parallax Occlusion Mapping (`ParallaxScale`/`Steps`) in fragment shading |
+| Translucency & subsurface scattering | ✅ | Thin backlit `Translucency` (distinct from alpha transparency) and wrapped chromatic `Subsurface` scattering (skin, wax, foliage) |
+| Projected decals | ✅ | `Scene.AddDecal` / `Node.Decal`: screen-space oriented box volumes reading prepass depth+normal with full PBR lighting, shadows, and fog |
+| Local reflection probes & SSR fallback | ✅ | `Scene.AddReflectionProbe` / `Node.ReflectionProbe` with parallax box projection, `Renderer.BakeReflectionProbe`, and automatic SSR miss/edge fallback |
+| Global illumination & light baking | ✅ | Real-time screen-space GI (`RendererOptions.Ssgi`), CPU BVH raytraced lightmap baker (`Scene.BakeLightmap` + `MaterialOptions.LightmapMap`), and spherical-harmonic `LightProbe` |
+| Volumetric lighting / fog (god rays) | ✅ | `RendererOptions.VolumetricFog`: half-res shadow-marched Henyey-Greenstein Mie scattering with IGN jitter and bilateral composite |
+| GPU compute BVH ray tracing | ✅ | `RendererOptions.RayTracing` (`Shadows`, `Reflections`, `Gi`, `Hybrid`, `PathTrace` with progressive accumulation) on a device-budgeted flat BVH |
+| TAA, chromatic aberration & smart upscaling | ✅ | Halton-jittered `Taa` with YCoCg variance clipping, radial `ChromaticAberration`, `UpscalingMode.Fsr1` (EASU + RCAS) and `UpscalingMode.Temporal` (TAAU + RCAS) at configurable `RenderScale` |
+| Hi-Z occlusion culling & photo texture tools | ✅ | Conservative CPU Hi-Z `OcclusionCulling`, `TextureTools` (`MakeSeamless`, `Delight`, `HeightToNormal`, `PackMetallicRoughness`), plus `RendererOptions.Mobile` / `.High` / `.Ultra` presets |
 | Modular shaders / custom shader injection (WGSL, GLSL/HLSL via naga) | ✅ | `user_vertex` / `user_surface` hooks in WGSL or GLSL (naga), 16 free parameters, a free texture slot, `sky_color` for reflections, CPU validation, hot reload. HLSL input is not offered by naga |
 | Sky | ✅ | `SkyMode.Procedural` / `Texture`: one triangle at the far plane, so it is never fogged and never pollutes the depth prepass. Gradient, haze, sun disc, cloud sheet, moon and stars; callable from material shaders as `sky_color` |
 | Additive blending | ✅ | `AlphaMode.Additive` for fire, sparks and glows |
@@ -177,10 +186,9 @@ items that were already in flight before it was written.
 3. **Bounds that follow a GPU skinned pose.** `Node.GpuSkinning` exists now, but the CPU keeps the bind
    pose, so bounds and raycasts are the bind pose too. Expanding the bind pose box by how far the joints
    travelled would fix culling without giving the pose back to the CPU.
-4. **Contact hardening shadows.** Light probes are done; this is the half of that line that is left, and it wants a wider shadow filter driven by the distance between blocker and receiver.
-5. **GPU particles.** `ParticleEffect` rewrites geometry on the CPU each frame, which is honest but caps out
-   in the low thousands per system. The compute pipelines it was waiting on exist now, so this is a matter of
-   writing the step kernel and feeding the sprite buffer from it.
-6. **Screen space refraction for water.** Transmission gave the water surface everything it needs - the
+4. **Screen space refraction for water.** Transmission gave the water surface everything it needs - the
    opaque colour is bound and a refracting material bends it - so this is now a matter of turning it on in
    `WaterSurface` and tuning it, rather than of missing machinery.
+5. **Hardware ray-query acceleration.** `RendererOptions.RayTracing` currently runs a portable compute-shader
+   BVH pass (works on any compute-capable DX12/Vulkan/Metal GPU without vendor extensions); hardware RTAS
+   (`DXR` / `VK_KHR_ray_query`) remains an optional future speedup once wgpu stabilizes it everywhere.

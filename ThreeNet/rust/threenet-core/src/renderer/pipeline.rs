@@ -122,6 +122,24 @@ impl Layouts {
                     },
                     count: None,
                 },
+                // Local reflection probe cube map, bound to a 1x1 black cube when unset.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 11,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                // Non-comparison nearest sampler for PCSS blocker depth lookups.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                    count: None,
+                },
             ],
         });
 
@@ -144,6 +162,10 @@ impl Layouts {
                 // read it as `custom_texture`. The vertex stage needs it too,
                 // because that is where a water surface is displaced.
                 raw_texture(7),
+                // Height / displacement map: vertex displacement + fragment POM.
+                raw_texture(8),
+                // Baked lightmap irradiance texture (supports HDR Rgba32Float and LDR).
+                raw_texture(9),
             ],
         });
 
@@ -310,7 +332,10 @@ impl PipelineKey {
             || material.transmission > 0.0
             || material.iridescence > 0.0
             || material.anisotropy.abs() > 0.001
-            || material.anisotropy_rotation.abs() > 0.0001;
+            || material.anisotropy_rotation.abs() > 0.0001
+            || material.parallax_scale > 0.0
+            || material.translucency > 0.0
+            || material.subsurface > 0.0;
         Self {
             pass: PipelinePass::Forward,
             topology,

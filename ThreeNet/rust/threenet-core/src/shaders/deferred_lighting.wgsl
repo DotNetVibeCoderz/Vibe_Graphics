@@ -75,6 +75,12 @@ fn fs_lighting(input: FullscreenVertex) -> @location(0) vec4<f32> {
     surface.iridescence = 0.0;
     surface.iridescence_ior = 1.3;
     surface.iridescence_thickness = 0.0;
+    surface.translucency = 0.0;
+    surface.translucency_color = vec3<f32>(1.0);
+    surface.subsurface = 0.0;
+    surface.subsurface_color = vec3<f32>(1.0);
+    surface.subsurface_radius = 0.5;
+    surface.baked_light = vec3<f32>(0.0);
     surface.screen_uv = vec2<f32>(0.0);
 
     var mode = debug_view();

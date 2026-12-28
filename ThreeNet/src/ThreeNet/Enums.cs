@@ -210,3 +210,32 @@ public enum LogLevel : uint
     Debug = 4,
     Trace = 5,
 }
+
+/// <summary>GPU compute BVH ray tracing mode.</summary>
+public enum RayTracingMode : uint
+{
+    Off = 0,
+    /// <summary>Exact ray-traced shadow visibility against the scene BVH.</summary>
+    Shadows = 1,
+    /// <summary>Exact ray-traced specular reflections (including off-screen geometry).</summary>
+    Reflections = 2,
+    /// <summary>Multi-bounce ray-traced diffuse global illumination.</summary>
+    Gi = 3,
+    /// <summary>Combines ray-traced shadows, reflections and GI over the rasterised scene.</summary>
+    Hybrid = 4,
+    /// <summary>Full GPU Monte Carlo path tracer with progressive frame accumulation.</summary>
+    PathTrace = 5,
+}
+
+/// <summary>Smart resolution upscaling mode when rendering below native resolution.</summary>
+public enum UpscalingMode : uint
+{
+    /// <summary>Render at full native resolution.</summary>
+    Off = 0,
+    /// <summary>Render at <see cref="RendererOptions.RenderScale"/> and upsample bilinearly.</summary>
+    Bilinear = 1,
+    /// <summary>AMD FSR 1.0: Edge-Adaptive Spatial Upsampling (EASU) + Robust Contrast-Adaptive Sharpening (RCAS).</summary>
+    Fsr1 = 2,
+    /// <summary>Temporal Super Resolution (TAAU): accumulates Halton-jittered low-res frames into native history + RCAS.</summary>
+    Temporal = 3,
+}

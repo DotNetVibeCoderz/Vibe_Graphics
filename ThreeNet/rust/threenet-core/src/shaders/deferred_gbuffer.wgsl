@@ -23,7 +23,10 @@ fn fs_gbuffer(input: VertexOutput, @builtin(front_facing) front_facing: bool) ->
     var out: GBufferOutput;
     out.albedo = vec4<f32>(surface.albedo, surface.metallic);
     out.normal = vec4<f32>(surface.normal, surface.roughness);
-    out.emissive = vec4<f32>(surface.emissive, surface.occlusion);
+    out.emissive = vec4<f32>(
+        surface.emissive + surface.baked_light * surface.albedo * (1.0 - surface.metallic),
+        surface.occlusion,
+    );
     out.specular = vec4<f32>(surface.specular, surface.shininess);
     out.extra = vec4<f32>(surface.reflectance, surface.shading_model, surface.receive_shadow, 1.0);
     return out;

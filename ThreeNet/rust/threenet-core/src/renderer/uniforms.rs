@@ -45,6 +45,14 @@ pub struct FrameUniform {
     /// each holding one colour. `w` of the first says whether there is a probe
     /// at all.
     pub light_probe: [[f32; 4]; 9],
+    /// Local reflection probe world box minimum (`xyz`), `w` = enabled (1 or 0).
+    pub probe_box_min: [f32; 4],
+    /// Local reflection probe world box maximum (`xyz`), `w` = intensity.
+    pub probe_box_max: [f32; 4],
+    /// Local reflection probe world centre (`xyz`), `w` = box_projection (1 or 0).
+    pub probe_position: [f32; 4],
+    /// `x` = blend distance, `yzw` reserved.
+    pub probe_extra: [f32; 4],
 }
 
 impl FrameUniform {
@@ -66,6 +74,7 @@ impl FrameUniform {
         sky_sun: [f32; 4],
         sky_params: [f32; 4],
         clip_planes: &[[f32; 4]],
+        reflection_probe: ([f32; 4], [f32; 4], [f32; 4], [f32; 4]),
     ) -> Self {
         let view_projection = projection * view;
         Self {
@@ -119,6 +128,10 @@ impl FrameUniform {
                 packed[0][3] = if live { 1.0 } else { 0.0 };
                 packed
             },
+            probe_box_min: reflection_probe.0,
+            probe_box_max: reflection_probe.1,
+            probe_position: reflection_probe.2,
+            probe_extra: reflection_probe.3,
         }
     }
 
@@ -127,8 +140,8 @@ impl FrameUniform {
     pub fn features(&self, shadows: bool) -> u32 {
         use crate::renderer::pipeline::features::*;
         let mut mask = 0;
-        // Environment map (misc.y) or procedural sky (sky_sun.w = 2).
-        if self.misc[1] > 0.5 || self.sky_sun[3] > 1.5 {
+        // Environment map (misc.y), procedural sky (sky_sun.w = 2), or local reflection probe.
+        if self.misc[1] > 0.5 || self.sky_sun[3] > 1.5 || self.probe_box_min[3] > 0.5 {
             mask |= IBL;
         }
         if self.debug[0] > 0.5 {
@@ -241,22 +254,30 @@ pub struct MaterialUniform {
     pub uv_transform: [f32; 4],
     /// Texture presence flags: base colour, normal, metallic-roughness, emissive.
     pub texture_flags: [f32; 4],
-    /// `x` = occlusion map flag, `y` = custom map flag, `zw` reserved.
+    /// `x` = occlusion map flag, `y` = custom map flag, `z` = height map flag, `w` = lightmap flag.
     pub texture_flags2: [f32; 4],
     /// Free parameters for custom shaders.
     pub custom0: [f32; 4],
     pub custom1: [f32; 4],
     pub custom2: [f32; 4],
     pub custom3: [f32; 4],
-    /// `x` = clearcoat, `y` = clearcoat roughness, `zw` reserved.
+    /// `x` = clearcoat, `y` = clearcoat roughness, `z` = anisotropy, `w` = grain angle.
     pub extended0: [f32; 4],
     /// `xyz` = sheen colour, `w` = sheen roughness.
     pub extended1: [f32; 4],
-    /// `x` = transmission, `y` = index of refraction, `z` = thickness.
+    /// `x` = transmission, `y` = index of refraction, `z` = thickness, `w` reserved.
     pub extended2: [f32; 4],
     /// `x` = iridescence, `y` = film index of refraction, `z` = film thickness
-    /// in nanometres.
+    /// in nanometres, `w` reserved.
     pub extended3: [f32; 4],
+    /// `x` = parallax scale, `y` = parallax steps, `z` = displacement scale, `w` = displacement bias.
+    pub extended4: [f32; 4],
+    /// `xyz` = translucency colour, `w` = translucency strength.
+    pub extended5: [f32; 4],
+    /// `xyz` = subsurface scatter colour, `w` = subsurface strength.
+    pub extended6: [f32; 4],
+    /// `x` = subsurface radius, `y` = lightmap intensity, `zw` reserved.
+    pub extended7: [f32; 4],
 }
 
 impl Default for MaterialUniform {
@@ -305,8 +326,8 @@ impl From<&Material> for MaterialUniform {
             texture_flags2: [
                 flag(material.textures.occlusion.is_some()),
                 flag(material.textures.custom.is_some()),
-                0.0,
-                0.0,
+                flag(material.textures.height.is_some()),
+                flag(material.textures.lightmap.is_some()),
             ],
             custom0: [material.custom[0], material.custom[1], material.custom[2], material.custom[3]],
             custom1: [material.custom[4], material.custom[5], material.custom[6], material.custom[7]],
@@ -334,6 +355,30 @@ impl From<&Material> for MaterialUniform {
                 material.iridescence,
                 material.iridescence_ior,
                 material.iridescence_thickness,
+                0.0,
+            ],
+            extended4: [
+                material.parallax_scale.max(0.0),
+                material.parallax_steps.clamp(4, 64) as f32,
+                material.displacement_scale,
+                material.displacement_bias,
+            ],
+            extended5: [
+                material.translucency_color.x,
+                material.translucency_color.y,
+                material.translucency_color.z,
+                material.translucency.clamp(0.0, 1.0),
+            ],
+            extended6: [
+                material.subsurface_color.x,
+                material.subsurface_color.y,
+                material.subsurface_color.z,
+                material.subsurface.clamp(0.0, 1.0),
+            ],
+            extended7: [
+                material.subsurface_radius.clamp(0.05, 2.0),
+                material.lightmap_intensity.max(0.0),
+                0.0,
                 0.0,
             ],
         }
@@ -489,6 +534,8 @@ pub struct ShadowUniform {
     pub params: [f32; 4],
     /// World space size of one shadow texel for each layer, used to scale the normal bias.
     pub texel_world: [[f32; 4]; MAX_SHADOW_LAYERS / 4],
+    /// `x` = PCSS enabled, `y` = light size, `z` = max filter radius (texels), `w` = blocker search radius (texels).
+    pub pcss: [f32; 4],
 }
 
 impl Default for ShadowUniform {
@@ -537,8 +584,10 @@ pub struct PostUniform {
     /// `x` = vignette strength, `y` = vignette softness, `z` = film grain,
     /// `w` = seconds, so the grain moves instead of sitting still.
     pub grade: [f32; 4],
-    /// `x` = saturation, `y` = contrast, `z` = brightness, `w` reserved.
+    /// `x` = saturation, `y` = contrast, `z` = brightness, `w` = colour LUT strength.
     pub grade2: [f32; 4],
+    /// `x` = chromatic aberration strength, `yzw` reserved.
+    pub grade3: [f32; 4],
 }
 
 /// Shading model helper used when sorting draw calls.

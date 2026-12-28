@@ -25,7 +25,11 @@ use crate::renderer::pipeline::HDR_FORMAT;
 struct SsrUniform {
     projection: [[f32; 4]; 4],
     inverse_projection: [[f32; 4]; 4],
+    camera_world: [[f32; 4]; 4],
     params: [f32; 4],
+    probe_box_min: [f32; 4],
+    probe_box_max: [f32; 4],
+    probe_position: [f32; 4],
 }
 
 /// User facing screen space reflection settings.
@@ -114,6 +118,16 @@ impl Ssr {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: wgpu::BufferSize::new(size_of::<SsrUniform>() as u64),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
                     },
                     count: None,
                 },
@@ -211,6 +225,9 @@ impl Ssr {
         encoder: &mut wgpu::CommandEncoder,
         hdr: &'a wgpu::TextureView,
         gbuffer: Option<&wgpu::TextureView>,
+        probe_cube: &wgpu::TextureView,
+        probe_bounds: ([f32; 4], [f32; 4], [f32; 4]),
+        camera_world: &Mat4,
         projection: &Mat4,
         width: u32,
         height: u32,
@@ -233,12 +250,16 @@ impl Ssr {
             bytemuck::bytes_of(&SsrUniform {
                 projection: projection.to_cols_array_2d(),
                 inverse_projection: projection.inverse().to_cols_array_2d(),
+                camera_world: camera_world.to_cols_array_2d(),
                 params: [
                     settings.intensity.clamp(0.0, 1.0),
                     settings.max_distance.max(0.01),
                     settings.thickness.max(0.001),
                     settings.steps.clamp(8, 128) as f32,
                 ],
+                probe_box_min: probe_bounds.0,
+                probe_box_max: probe_bounds.1,
+                probe_position: probe_bounds.2,
             }),
         );
 
@@ -262,6 +283,10 @@ impl Ssr {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(probe_cube),
                 },
             ],
         });

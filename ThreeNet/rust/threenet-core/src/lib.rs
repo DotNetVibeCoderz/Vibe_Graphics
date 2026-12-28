@@ -11,10 +11,12 @@ pub mod animation;
 pub mod audio;
 pub mod archives;
 pub mod assets;
+pub mod bvh;
 pub mod camera;
 pub mod collada;
 pub mod compute;
 pub mod compressed;
+pub mod decal;
 pub mod draco;
 pub mod error;
 pub mod fbx;
@@ -24,6 +26,7 @@ pub mod geometry;
 pub mod ifc;
 pub mod light;
 pub mod light_probe;
+pub mod lightmap;
 pub mod loaders;
 pub mod material;
 #[cfg(feature = "mesh-tools")]
@@ -33,6 +36,7 @@ pub mod physics;
 pub mod ply;
 pub mod math;
 pub mod raycast;
+pub mod reflection_probe;
 pub mod renderer;
 pub mod scene;
 pub mod shader;
@@ -47,12 +51,18 @@ pub mod window;
 pub mod xr;
 
 pub use camera::{Camera, Projection};
+pub use decal::Decal;
 pub use error::{Error, Result};
 pub use geometry::{Geometry, Vertex, primitives};
 pub use light::{Light, LightKind};
+pub use lightmap::LightmapOptions;
 pub use material::{AlphaMode, Material, ShadingModel};
 pub use math::Transform;
-pub use renderer::{Capabilities, DebugView, RenderPath, Renderer, RendererConfig, ToneMapping};
+pub use reflection_probe::ReflectionProbe;
+pub use renderer::{
+    Capabilities, DebugView, RayTracingMode, RenderPath, Renderer, RendererConfig, ToneMapping,
+    UpscalingMode,
+};
 pub use scene::{NodeId, Scene, SkyMode};
 
 /// Semantic version of the native core, exposed to the managed layer so it can
@@ -61,7 +71,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// ABI revision of the exported C surface. Bumped whenever an exported symbol
 /// changes shape; the managed side refuses to load a mismatching binary.
-pub const ABI_VERSION: u32 = 37;
+pub const ABI_VERSION: u32 = 38;
 
 /// Returns a process wide unique, non zero version stamp for geometry, material and texture data.
 ///

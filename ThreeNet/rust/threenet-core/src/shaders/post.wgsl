@@ -10,6 +10,8 @@ struct PostParams {
     grade: vec4<f32>,
     // x = saturation, y = contrast, z = brightness, w = colour LUT strength
     grade2: vec4<f32>,
+    // x = chromatic aberration strength, yzw reserved
+    grade3: vec4<f32>,
 };
 
 @group(0) @binding(0) var source_texture: texture_2d<f32>;
@@ -144,6 +146,23 @@ fn apply_lut(color: vec3<f32>, strength: f32) -> vec3<f32> {
 fn fs_composite(input: VertexOutput) -> @location(0) vec4<f32> {
     let scene = textureSample(source_texture, source_sampler, input.uv);
     var color = scene.rgb;
+
+    // Chromatic aberration: shifts red outward and blue inward quadratically
+    // towards the screen border, mimicking dispersion in a camera lens.
+    let ca = post.grade3.x;
+    if (ca > 0.0001) {
+        let offset = input.uv - vec2<f32>(0.5);
+        let dist2 = dot(offset, offset);
+        let shift = offset * ca * dist2 * 0.08;
+        let uv_r = clamp(input.uv + shift, vec2<f32>(0.0), vec2<f32>(1.0));
+        let uv_b = clamp(input.uv - shift, vec2<f32>(0.0), vec2<f32>(1.0));
+        color = vec3<f32>(
+            textureSample(source_texture, source_sampler, uv_r).r,
+            scene.g,
+            textureSample(source_texture, source_sampler, uv_b).b,
+        );
+    }
+
     let bloom_intensity = post.params.z;
     if (bloom_intensity > 0.0) {
         color = color + textureSample(bloom_texture, source_sampler, input.uv).rgb * bloom_intensity;

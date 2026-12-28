@@ -39,6 +39,11 @@ pub struct ShadowSettings {
     pub cascades: u32,
     /// PCF kernel radius in texels (0 = hard shadows, 1 = 3x3, 2 = 5x5).
     pub softness: u32,
+    /// Percentage-closer soft shadows (contact hardening): sharp near the
+    /// occluder and progressively softer further away.
+    pub pcss: bool,
+    /// Light source radius controlling PCSS penumbra growth (typically 0.01..0.08).
+    pub light_size: f32,
 }
 
 impl Default for ShadowSettings {
@@ -49,6 +54,8 @@ impl Default for ShadowSettings {
             distance: 60.0,
             cascades: 3,
             softness: 1,
+            pcss: false,
+            light_size: 0.025,
         }
     }
 }
@@ -81,6 +88,8 @@ pub struct ShadowMaps {
     array_view: wgpu::TextureView,
     layer_views: Vec<wgpu::TextureView>,
     sampler: wgpu::Sampler,
+    /// Non-comparison nearest sampler used by PCSS blocker depth reads.
+    depth_sampler: wgpu::Sampler,
     uniform_buffer: wgpu::Buffer,
     pass_buffer: wgpu::Buffer,
     pass_bind_group: wgpu::BindGroup,
@@ -194,6 +203,17 @@ impl ShadowMaps {
             ..Default::default()
         });
 
+        let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("threenet.shadow.depth_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("threenet.shadow.uniform"),
             contents: bytemuck::bytes_of(&ShadowUniform::default()),
@@ -207,6 +227,7 @@ impl ShadowMaps {
             array_view,
             layer_views,
             sampler,
+            depth_sampler,
             uniform_buffer,
             pass_buffer,
             pass_bind_group,
@@ -226,6 +247,11 @@ impl ShadowMaps {
     #[inline]
     pub fn sampler(&self) -> &wgpu::Sampler {
         &self.sampler
+    }
+
+    #[inline]
+    pub fn depth_sampler(&self) -> &wgpu::Sampler {
+        &self.depth_sampler
     }
 
     #[inline]
@@ -422,6 +448,15 @@ impl ShadowMaps {
                 settings.softness.min(3) as f32,
                 0.1,
                 if self.layers.is_empty() { 0.0 } else { 1.0 },
+            ];
+            let light_size = settings.light_size.clamp(0.002, 0.25);
+            let max_radius = (8.0 + settings.softness as f32 * 4.0).clamp(4.0, 24.0);
+            let search_radius = (light_size * self.size as f32 * 0.5).clamp(3.0, 20.0);
+            uniform.pcss = [
+                if settings.pcss { 1.0 } else { 0.0 },
+                light_size,
+                max_radius,
+                search_radius,
             ];
         }
 

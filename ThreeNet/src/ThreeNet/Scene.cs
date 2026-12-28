@@ -129,6 +129,41 @@ public sealed class Scene : IDisposable
         return node;
     }
 
+    /// <summary>Creates a node carrying a screen-space projected <see cref="Decal"/>.</summary>
+    public Node AddDecal(Decal decal, Vector3 position = default, Node? parent = null, string? name = null)
+    {
+        Node node = CreateNode(parent, name ?? "decal");
+        node.Decal = decal;
+        node.Position = position;
+        return node;
+    }
+
+    /// <summary>Creates a node carrying a local <see cref="ReflectionProbe"/>.</summary>
+    public Node AddReflectionProbe(
+        ReflectionProbe probe,
+        Vector3 position = default,
+        Node? parent = null,
+        string? name = null)
+    {
+        Node node = CreateNode(parent, name ?? "reflection_probe");
+        node.ReflectionProbe = probe;
+        node.Position = position;
+        return node;
+    }
+
+    /// <summary>
+    /// Bakes direct shadows, ambient occlusion and multi-bounce diffuse global
+    /// illumination for <paramref name="targetNode"/>'s mesh into a lightmap
+    /// <see cref="Texture"/> that can be assigned to <see cref="MaterialOptions.LightmapMap"/>.
+    /// </summary>
+    public Texture BakeLightmap(Node targetNode, LightmapOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(targetNode);
+        NativeLightmapDesc desc = (options ?? LightmapOptions.Default).ToNative();
+        NativeError.Check(NativeMethods.tn_scene_bake_lightmap(Handle, targetNode.Id, in desc, out uint textureId));
+        return new Texture(this, textureId);
+    }
+
     /// <summary>
     /// Creates a camera node. When <paramref name="makeActive"/> is true the
     /// camera also becomes the scene default.

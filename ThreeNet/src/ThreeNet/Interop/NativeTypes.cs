@@ -76,6 +76,16 @@ internal struct NativeMaterialDesc
     public float IridescenceThickness;
     public float Anisotropy;
     public float AnisotropyRotation;
+    public float ParallaxScale;
+    public uint ParallaxSteps;
+    public float DisplacementScale;
+    public float DisplacementBias;
+    public float Translucency;
+    public Vector3 TranslucencyColor;
+    public float Subsurface;
+    public Vector3 SubsurfaceColor;
+    public float SubsurfaceRadius;
+    public float LightmapIntensity;
     public float NormalScale;
     public float OcclusionStrength;
     public float AlphaCutoff;
@@ -91,6 +101,8 @@ internal struct NativeMaterialDesc
     public uint EmissiveTexture;
     public uint OcclusionTexture;
     public uint CustomTexture;
+    public uint HeightTexture;
+    public uint LightmapTexture;
     public uint Shader;
     public Vector4 Custom0;
     public Vector4 Custom1;
@@ -279,6 +291,8 @@ internal struct NativeRendererDesc
     public float ShadowDistance;
     public uint ShadowCascades;
     public uint ShadowSoftness;
+    public int ShadowPcss;
+    public float ShadowLightSize;
     public int Ssao;
     public float SsaoRadius;
     public float SsaoIntensity;
@@ -315,6 +329,34 @@ internal struct NativeRendererDesc
     public Vector4 ClipPlane2;
     public Vector4 ClipPlane3;
     public uint ClipPlaneCount;
+    public int Ssgi;
+    public float SsgiIntensity;
+    public float SsgiRadius;
+    public uint SsgiSteps;
+    public uint SsgiRays;
+    public int VolumetricFog;
+    public float VolumetricFogDensity;
+    public float VolumetricFogAnisotropy;
+    public float VolumetricFogIntensity;
+    public uint VolumetricFogSteps;
+    public float VolumetricFogMaxDistance;
+    public float VolumetricFogHeightFalloff;
+    public Vector3 VolumetricFogColor;
+    public uint RayTracing;
+    public uint RayTracingBounces;
+    public uint RayTracingSamples;
+    public float RayTracingMaxDistance;
+    public float RayTracingReflectionStrength;
+    public float RayTracingGiStrength;
+    public float RayTracingShadowStrength;
+    public int Taa;
+    public float TaaBlendFactor;
+    public float TaaSharpness;
+    public float ChromaticAberration;
+    public uint Upscaling;
+    public float RenderScale;
+    public float UpscaleSharpness;
+    public int OcclusionCulling;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -489,4 +531,46 @@ public struct NativeInputEvent
     public float DeltaX;
     public float DeltaY;
     public uint Repeat;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeDecalDesc
+{
+    public Vector4 BaseColor;
+    public uint BaseColorTexture;
+    public uint NormalTexture;
+    public Vector3 Emissive;
+    public float Opacity;
+    public float Roughness;
+    public float Metallic;
+    public float FadeAngle;
+    public float NormalStrength;
+    public Vector3 Size;
+    public int Enabled;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeReflectionProbeDesc
+{
+    public uint Texture;
+    public Vector3 BoxExtents;
+    public float Intensity;
+    public float BlendDistance;
+    public int BoxProjection;
+    public int Enabled;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeLightmapDesc
+{
+    public uint Width;
+    public uint Height;
+    public uint Samples;
+    public uint Bounces;
+    public int DirectLighting;
+    public int AmbientOcclusion;
+    public float AoDistance;
+    public float ShadowSoftness;
+    public uint DilationPixels;
+    public int Hdr;
 }

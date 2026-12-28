@@ -16,7 +16,7 @@ struct MaterialData {
     uv_transform: vec4<f32>,
     // base colour, normal, metallic-roughness, emissive
     texture_flags: vec4<f32>,
-    // x = occlusion
+    // x = occlusion, y = custom, z = height, w = lightmap
     texture_flags2: vec4<f32>,
     // Free parameters for custom shaders.
     custom0: vec4<f32>,
@@ -31,6 +31,14 @@ struct MaterialData {
     extended2: vec4<f32>,
     // x = iridescence, y = film ior, z = film thickness in nanometres
     extended3: vec4<f32>,
+    // x = parallax scale, y = parallax steps, z = displacement scale, w = displacement bias
+    extended4: vec4<f32>,
+    // xyz = translucency colour, w = translucency strength
+    extended5: vec4<f32>,
+    // xyz = subsurface colour, w = subsurface strength
+    extended6: vec4<f32>,
+    // x = subsurface radius, y = lightmap intensity, zw reserved
+    extended7: vec4<f32>,
 };
 
 struct ObjectData {
@@ -54,8 +62,47 @@ struct ObjectData {
 // Never read by the built-in shading: a custom shader samples it for whatever
 // it needs - a wave height field, a flow map, a gradient ramp.
 @group(1) @binding(7) var custom_texture: texture_2d<f32>;
+// Height / displacement map: sampled with textureLoad so both 8-bit and
+// Rgba32Float textures work in both vertex and fragment stages on every GPU.
+@group(1) @binding(8) var height_texture: texture_2d<f32>;
+// Pre-baked lightmap irradiance texture (supports HDR Rgba32Float and LDR).
+@group(1) @binding(9) var lightmap_texture: texture_2d<f32>;
 
 @group(2) @binding(0) var<uniform> object: ObjectData;
+
+/// Bilinear wrapped sample for non-filterable textures (height maps).
+fn sample_raw_bilinear_wrap(tex: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(tex, 0));
+    let idims = vec2<i32>(dims);
+    let coord = fract(uv) * dims - vec2<f32>(0.5);
+    let p0 = vec2<i32>(floor(coord));
+    let f = fract(coord);
+    let x0 = ((p0.x % idims.x) + idims.x) % idims.x;
+    let y0 = ((p0.y % idims.y) + idims.y) % idims.y;
+    let x1 = (x0 + 1) % idims.x;
+    let y1 = (y0 + 1) % idims.y;
+    let c00 = textureLoad(tex, vec2<i32>(x0, y0), 0);
+    let c10 = textureLoad(tex, vec2<i32>(x1, y0), 0);
+    let c01 = textureLoad(tex, vec2<i32>(x0, y1), 0);
+    let c11 = textureLoad(tex, vec2<i32>(x1, y1), 0);
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+/// Bilinear clamped sample for non-filterable textures (lightmaps).
+fn sample_raw_bilinear_clamp(tex: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(tex, 0));
+    let max_p = vec2<i32>(dims) - vec2<i32>(1);
+    let coord = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * dims - vec2<f32>(0.5);
+    let p0 = vec2<i32>(floor(coord));
+    let f = fract(coord);
+    let p0c = clamp(p0, vec2<i32>(0), max_p);
+    let p1c = clamp(p0 + vec2<i32>(1), vec2<i32>(0), max_p);
+    let c00 = textureLoad(tex, vec2<i32>(p0c.x, p0c.y), 0);
+    let c10 = textureLoad(tex, vec2<i32>(p1c.x, p0c.y), 0);
+    let c01 = textureLoad(tex, vec2<i32>(p0c.x, p1c.y), 0);
+    let c11 = textureLoad(tex, vec2<i32>(p1c.x, p1c.y), 0);
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
 
 /// Input of the `user_vertex` hook, in object space.
 struct VertexContext {
@@ -116,9 +163,19 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     context.custom2 = material.custom2;
     context.custom3 = material.custom3;
     let local_position = user_vertex(context);
+    let uv = input.uv * material.uv_transform.xy + material.uv_transform.zw;
+    var displaced_position = local_position;
+    if (material.texture_flags2.z > 0.5 && abs(material.extended4.z) > 1.0e-5) {
+        let h = sample_raw_bilinear_wrap(height_texture, uv).r;
+        let offset = (h - material.extended4.w) * material.extended4.z;
+        let n_len = length(input.normal);
+        if (n_len > 1.0e-5) {
+            displaced_position = displaced_position + (input.normal / n_len) * offset;
+        }
+    }
 
     var out: VertexOutput;
-    let world_position = object.model * vec4<f32>(local_position, 1.0);
+    let world_position = object.model * vec4<f32>(displaced_position, 1.0);
     out.world_position = world_position.xyz;
     out.clip_position = frame.view_projection * world_position;
     let normal_matrix = mat3x3<f32>(
@@ -129,7 +186,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     out.world_normal = normalize(normal_matrix * input.normal);
     let tangent = normal_matrix * input.tangent.xyz;
     out.world_tangent = vec4<f32>(tangent, input.tangent.w);
-    out.uv = input.uv * material.uv_transform.xy + material.uv_transform.zw;
+    out.uv = uv;
     out.view_distance = length(world_position.xyz - frame.camera_position.xyz);
     out.view_depth = -(frame.view * world_position).z;
     out.receive_shadow = object.flags.x;
@@ -172,10 +229,20 @@ fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
     context.custom2 = material.custom2;
     context.custom3 = material.custom3;
     let local_position = user_vertex(context);
+    let uv = input.uv * material.uv_transform.xy + material.uv_transform.zw;
+    var displaced_position = local_position;
+    if (material.texture_flags2.z > 0.5 && abs(material.extended4.z) > 1.0e-5) {
+        let h = sample_raw_bilinear_wrap(height_texture, uv).r;
+        let offset = (h - material.extended4.w) * material.extended4.z;
+        let n_len = length(input.normal);
+        if (n_len > 1.0e-5) {
+            displaced_position = displaced_position + (input.normal / n_len) * offset;
+        }
+    }
 
     var out: VertexOutput;
     let model = object.model * instance_model;
-    let world_position = model * vec4<f32>(local_position, 1.0);
+    let world_position = model * vec4<f32>(displaced_position, 1.0);
     out.world_position = world_position.xyz;
     out.clip_position = frame.view_projection * world_position;
     // The instance transform is rigid in every use this has, so its upper 3x3
@@ -192,7 +259,7 @@ fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
     out.world_normal = normalize(normal_matrix * input.normal);
     let tangent = normal_matrix * input.tangent.xyz;
     out.world_tangent = vec4<f32>(tangent, input.tangent.w);
-    out.uv = input.uv * material.uv_transform.xy + material.uv_transform.zw;
+    out.uv = uv;
     out.view_distance = length(world_position.xyz - frame.camera_position.xyz);
     out.view_depth = -(frame.view * world_position).z;
     out.receive_shadow = object.flags.x;
@@ -201,14 +268,60 @@ fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
     return out;
 }
 
-fn shading_normal(input: VertexOutput, front_facing: bool) -> vec3<f32> {
+/// Steep parallax occlusion mapping: shifts texture coordinates along the
+/// tangent-space view ray according to `height_texture` without changing geometry.
+fn parallax_uv(input: VertexOutput, front_facing: bool) -> vec2<f32> {
+    var uv = input.uv;
+    if (!TN_EXTENDED || material.texture_flags2.z < 0.5 || material.extended4.x <= 1.0e-5) {
+        return uv;
+    }
+    var n = normalize(input.world_normal);
+    if (!front_facing) {
+        n = -n;
+    }
+    if (length(input.world_tangent.xyz) <= 1.0e-5) {
+        return uv;
+    }
+    let t = normalize(input.world_tangent.xyz - n * dot(n, input.world_tangent.xyz));
+    let b = cross(n, t) * input.world_tangent.w;
+    let view_world = normalize(frame.camera_position.xyz - input.world_position);
+    let view_ts = normalize(vec3<f32>(dot(view_world, t), dot(view_world, b), dot(view_world, n)));
+
+    let scale = material.extended4.x;
+    let num_layers = clamp(material.extended4.y, 4.0, 64.0);
+    let layer_depth = 1.0 / num_layers;
+    let p = (view_ts.xy / max(abs(view_ts.z), 0.15)) * scale;
+    let delta_uv = p / num_layers;
+
+    var current_uv = uv;
+    var current_depth = 0.0;
+    var current_map_depth = 1.0 - sample_raw_bilinear_wrap(height_texture, current_uv).r;
+    let steps = i32(num_layers);
+    for (var i: i32 = 0; i < steps; i = i + 1) {
+        if (current_depth >= current_map_depth) {
+            break;
+        }
+        current_uv = current_uv - delta_uv;
+        current_map_depth = 1.0 - sample_raw_bilinear_wrap(height_texture, current_uv).r;
+        current_depth = current_depth + layer_depth;
+    }
+
+    let prev_uv = current_uv + delta_uv;
+    let after_depth = current_map_depth - current_depth;
+    let before_depth = (1.0 - sample_raw_bilinear_wrap(height_texture, prev_uv).r) - (current_depth - layer_depth);
+    let denom = after_depth - before_depth;
+    let weight = select(0.0, clamp(after_depth / denom, 0.0, 1.0), abs(denom) > 1.0e-5);
+    return mix(current_uv, prev_uv, weight);
+}
+
+fn shading_normal(input: VertexOutput, front_facing: bool, uv: vec2<f32>) -> vec3<f32> {
 
     var normal = normalize(input.world_normal);
     if (!front_facing) {
         normal = -normal;
     }
     if (material.texture_flags.y > 0.5) {
-        let tangent_sample = textureSample(normal_texture, material_sampler, input.uv).xyz;
+        let tangent_sample = textureSample(normal_texture, material_sampler, uv).xyz;
         var tangent_normal = tangent_sample * 2.0 - 1.0;
         tangent_normal = vec3<f32>(tangent_normal.xy * material.params1.x, tangent_normal.z);
         let t = normalize(input.world_tangent.xyz - normal * dot(normal, input.world_tangent.xyz));
@@ -223,34 +336,41 @@ fn shading_normal(input: VertexOutput, front_facing: bool) -> vec3<f32> {
 /// Evaluates the material (and the custom surface hook) for one fragment.
 /// Discards alpha masked fragments.
 fn material_surface(input: VertexOutput, front_facing: bool) -> Surface {
+    let uv = parallax_uv(input, front_facing);
+
     var base_color = material.base_color;
     if (material.texture_flags.x > 0.5) {
-        base_color = base_color * textureSample(base_color_texture, material_sampler, input.uv);
+        base_color = base_color * textureSample(base_color_texture, material_sampler, uv);
     }
 
     var metallic = material.params0.x;
     var roughness = material.params0.y;
     if (material.texture_flags.z > 0.5) {
-        let mr = textureSample(metallic_roughness_texture, material_sampler, input.uv);
+        let mr = textureSample(metallic_roughness_texture, material_sampler, uv);
         roughness = roughness * mr.g;
         metallic = metallic * mr.b;
     }
 
     var occlusion = 1.0;
     if (material.texture_flags2.x > 0.5) {
-        let ao = textureSample(occlusion_texture, material_sampler, input.uv).r;
+        let ao = textureSample(occlusion_texture, material_sampler, uv).r;
         occlusion = mix(1.0, ao, material.params1.y);
     }
 
     var emissive = material.emissive.rgb * material.emissive.w;
     if (material.texture_flags.w > 0.5) {
-        emissive = emissive * textureSample(emissive_texture, material_sampler, input.uv).rgb;
+        emissive = emissive * textureSample(emissive_texture, material_sampler, uv).rgb;
+    }
+
+    var baked_light = vec3<f32>(0.0);
+    if (material.texture_flags2.w > 0.5) {
+        baked_light = sample_raw_bilinear_clamp(lightmap_texture, input.uv).rgb * material.extended7.y;
     }
 
     var surface: Surface;
     surface.albedo = base_color.rgb;
     surface.alpha = base_color.a;
-    surface.normal = shading_normal(input, front_facing);
+    surface.normal = shading_normal(input, front_facing, uv);
     surface.metallic = clamp(metallic, 0.0, 1.0);
     surface.roughness = roughness;
     surface.occlusion = occlusion;
@@ -273,6 +393,12 @@ fn material_surface(input: VertexOutput, front_facing: bool) -> Surface {
     surface.iridescence = material.extended3.x;
     surface.iridescence_ior = material.extended3.y;
     surface.iridescence_thickness = material.extended3.z;
+    surface.translucency = material.extended5.w;
+    surface.translucency_color = material.extended5.rgb;
+    surface.subsurface = material.extended6.w;
+    surface.subsurface_color = material.extended6.rgb;
+    surface.subsurface_radius = material.extended7.x;
+    surface.baked_light = baked_light;
     surface.screen_uv = input.clip_position.xy / frame.screen.xy;
     // The grain runs along the tangent, turned in the tangent plane by the
     // angle in w - so a brushed disc can have its grain go round rather than

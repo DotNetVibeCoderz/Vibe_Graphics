@@ -33,6 +33,13 @@ public struct RendererOptions
     public int ShadowCascades;
     /// <summary>PCF filter radius in texels: 0 = hard, 1 = 3x3, 2 = 5x5, 3 = 7x7.</summary>
     public int ShadowSoftness;
+    /// <summary>
+    /// Contact-hardening soft shadows (PCSS): sharp near the occluder and
+    /// progressively blurrier further away.
+    /// </summary>
+    public bool ShadowPcss;
+    /// <summary>Light source radius controlling PCSS penumbra softness (typically 0.01-0.08).</summary>
+    public float ShadowLightSize;
     /// <summary>Screen space ambient occlusion: contact shadows in creases and corners.</summary>
     public bool Ssao;
     /// <summary>SSAO sampling radius in world units.</summary>
@@ -181,11 +188,129 @@ public struct RendererOptions
     public float Contrast;
     /// <summary>Added last; 0 leaves brightness alone.</summary>
     public float Brightness;
+    /// <summary>
+    /// Radial lens chromatic aberration strength; 0 is off. Shifts red outward
+    /// and blue inward towards the border of the frame.
+    /// </summary>
+    public float ChromaticAberration;
+    /// <summary>
+    /// Screen-space global illumination (SSGI): real-time diffuse bounce light
+    /// gathered between visible surfaces.
+    /// </summary>
+    public bool Ssgi;
+    /// <summary>Indirect bounce light strength (0-4).</summary>
+    public float SsgiIntensity;
+    /// <summary>Ray march radius in world units for SSGI.</summary>
+    public float SsgiRadius;
+    /// <summary>Steps per hemisphere ray for SSGI (4-64).</summary>
+    public int SsgiSteps;
+    /// <summary>Hemisphere rays per pixel for SSGI (2-16).</summary>
+    public int SsgiRays;
+    /// <summary>Volumetric lighting and fog (god rays) marched through the shadow maps.</summary>
+    public bool VolumetricFog;
+    /// <summary>Participating medium density for volumetric fog.</summary>
+    public float VolumetricFogDensity;
+    /// <summary>Henyey-Greenstein scattering anisotropy (-0.9 to 0.95); higher values sharpen god rays.</summary>
+    public float VolumetricFogAnisotropy;
+    /// <summary>Brightness multiplier for volumetric scattered light.</summary>
+    public float VolumetricFogIntensity;
+    /// <summary>Ray march steps for volumetric fog (8-128).</summary>
+    public int VolumetricFogSteps;
+    /// <summary>Maximum volumetric fog march distance in world units.</summary>
+    public float VolumetricFogMaxDistance;
+    /// <summary>Exponential height falloff of volumetric fog density.</summary>
+    public float VolumetricFogHeightFalloff;
+    /// <summary>Linear RGB scattering tint of volumetric fog.</summary>
+    public Vector3 VolumetricFogColor;
+    /// <summary>GPU compute BVH ray tracing mode (Off, Shadows, Reflections, Gi, Hybrid, PathTrace).</summary>
+    public RayTracingMode RayTracing;
+    /// <summary>Indirect ray bounce depth (1-6).</summary>
+    public int RayTracingBounces;
+    /// <summary>Samples per pixel per frame for ray tracing (1-16).</summary>
+    public int RayTracingSamples;
+    /// <summary>Maximum ray travel distance in world units.</summary>
+    public float RayTracingMaxDistance;
+    /// <summary>Specular reflection strength in Reflections / Hybrid ray tracing modes.</summary>
+    public float RayTracingReflectionStrength;
+    /// <summary>Diffuse GI strength in Gi / Hybrid ray tracing modes.</summary>
+    public float RayTracingGiStrength;
+    /// <summary>Shadow darkening strength in Shadows / Hybrid ray tracing modes.</summary>
+    public float RayTracingShadowStrength;
+    /// <summary>Temporal anti-aliasing (TAA) with Halton projection jitter and YCoCg variance clipping.</summary>
+    public bool Taa;
+    /// <summary>Blend weight of the current frame in TAA (0.05-0.5).</summary>
+    public float TaaBlendFactor;
+    /// <summary>Adaptive sharpening applied after TAA resolve (0-1).</summary>
+    public float TaaSharpness;
+    /// <summary>Smart resolution upscaling algorithm (Off, Bilinear, Fsr1, Temporal).</summary>
+    public UpscalingMode Upscaling;
+    /// <summary>Internal 3D render scale multiplier (0.25-1.0) when <see cref="Upscaling"/> is enabled.</summary>
+    public float RenderScale;
+    /// <summary>RCAS sharpening strength (0-1) for FSR1 and Temporal upscaling.</summary>
+    public float UpscaleSharpness;
+    /// <summary>
+    /// Conservative hierarchical-Z occlusion culling: skips rendering opaque
+    /// meshes completely hidden behind closer occluders.
+    /// </summary>
+    public bool OcclusionCulling;
 
     public Vector4[]? ClipPlanes;
 
     /// <summary>Balanced defaults: 720p, vsync on, 4x MSAA, ACES tone mapping.</summary>
     public static RendererOptions Default => new();
+
+    /// <summary>
+    /// Mobile-friendly preset: avoids expensive passes (SSR, PCSS, SSGI, volumetric,
+    /// ray tracing), relies on lightweight normal/roughness/LUT shading, FXAA,
+    /// occlusion culling and FSR 1.0 upscaling at 75% render scale.
+    /// </summary>
+    public static RendererOptions Mobile => Default with
+    {
+        MsaaSamples = 1,
+        Fxaa = true,
+        Shadows = true,
+        ShadowMapSize = 1024,
+        ShadowCascades = 2,
+        ShadowSoftness = 1,
+        ShadowPcss = false,
+        Ssao = false,
+        Ssr = false,
+        Ssgi = false,
+        VolumetricFog = false,
+        RayTracing = RayTracingMode.Off,
+        Upscaling = UpscalingMode.Fsr1,
+        RenderScale = 0.75f,
+        UpscaleSharpness = 0.5f,
+        OcclusionCulling = true,
+    };
+
+    /// <summary>High quality desktop preset: PCSS soft shadows, SSAO, SSR, TAA, bloom and volumetric fog.</summary>
+    public static RendererOptions High => Default with
+    {
+        MsaaSamples = 1,
+        Taa = true,
+        Shadows = true,
+        ShadowMapSize = 2048,
+        ShadowCascades = 3,
+        ShadowSoftness = 2,
+        ShadowPcss = true,
+        Ssao = true,
+        Ssr = true,
+        VolumetricFog = true,
+        Bloom = true,
+        OcclusionCulling = true,
+    };
+
+    /// <summary>Ultra quality desktop preset: adds SSGI and hybrid GPU ray tracing on top of <see cref="High"/>.</summary>
+    public static RendererOptions Ultra => High with
+    {
+        ShadowMapSize = 4096,
+        ShadowCascades = 4,
+        Ssgi = true,
+        RayTracing = RayTracingMode.Hybrid,
+        RayTracingBounces = 2,
+        RayTracingSamples = 2,
+    };
 
     public RendererOptions()
     {
@@ -206,6 +331,8 @@ public struct RendererOptions
         ShadowDistance = 60f;
         ShadowCascades = 3;
         ShadowSoftness = 1;
+        ShadowPcss = false;
+        ShadowLightSize = 0.025f;
         Ssao = false;
         SsaoRadius = 0.5f;
         SsaoIntensity = 1.5f;
@@ -237,6 +364,34 @@ public struct RendererOptions
         Saturation = 1f;
         Contrast = 1f;
         Brightness = 0f;
+        ChromaticAberration = 0f;
+        Ssgi = false;
+        SsgiIntensity = 1f;
+        SsgiRadius = 4f;
+        SsgiSteps = 16;
+        SsgiRays = 6;
+        VolumetricFog = false;
+        VolumetricFogDensity = 0.025f;
+        VolumetricFogAnisotropy = 0.65f;
+        VolumetricFogIntensity = 1f;
+        VolumetricFogSteps = 32;
+        VolumetricFogMaxDistance = 60f;
+        VolumetricFogHeightFalloff = 0.02f;
+        VolumetricFogColor = Vector3.One;
+        RayTracing = RayTracingMode.Off;
+        RayTracingBounces = 2;
+        RayTracingSamples = 2;
+        RayTracingMaxDistance = 100f;
+        RayTracingReflectionStrength = 1f;
+        RayTracingGiStrength = 1f;
+        RayTracingShadowStrength = 1f;
+        Taa = false;
+        TaaBlendFactor = 0.12f;
+        TaaSharpness = 0.25f;
+        Upscaling = UpscalingMode.Off;
+        RenderScale = 1f;
+        UpscaleSharpness = 0.5f;
+        OcclusionCulling = false;
     }
 
     internal NativeRendererDesc ToNative() => new()
@@ -258,6 +413,8 @@ public struct RendererOptions
         ShadowDistance = ShadowDistance,
         ShadowCascades = (uint)Math.Clamp(ShadowCascades, 1, 4),
         ShadowSoftness = (uint)Math.Clamp(ShadowSoftness, 0, 3),
+        ShadowPcss = ShadowPcss ? 1 : 0,
+        ShadowLightSize = ShadowLightSize,
         Ssao = Ssao ? 1 : 0,
         SsaoRadius = SsaoRadius,
         SsaoIntensity = SsaoIntensity,
@@ -294,6 +451,34 @@ public struct RendererOptions
         ClipPlane2 = Plane(2),
         ClipPlane3 = Plane(3),
         ClipPlaneCount = (uint)Math.Clamp(ClipPlanes?.Length ?? 0, 0, 4),
+        Ssgi = Ssgi ? 1 : 0,
+        SsgiIntensity = SsgiIntensity,
+        SsgiRadius = SsgiRadius,
+        SsgiSteps = (uint)Math.Clamp(SsgiSteps, 4, 64),
+        SsgiRays = (uint)Math.Clamp(SsgiRays, 2, 16),
+        VolumetricFog = VolumetricFog ? 1 : 0,
+        VolumetricFogDensity = VolumetricFogDensity,
+        VolumetricFogAnisotropy = VolumetricFogAnisotropy,
+        VolumetricFogIntensity = VolumetricFogIntensity,
+        VolumetricFogSteps = (uint)Math.Clamp(VolumetricFogSteps, 8, 128),
+        VolumetricFogMaxDistance = VolumetricFogMaxDistance,
+        VolumetricFogHeightFalloff = VolumetricFogHeightFalloff,
+        VolumetricFogColor = VolumetricFogColor,
+        RayTracing = (uint)RayTracing,
+        RayTracingBounces = (uint)Math.Clamp(RayTracingBounces, 1, 6),
+        RayTracingSamples = (uint)Math.Clamp(RayTracingSamples, 1, 16),
+        RayTracingMaxDistance = RayTracingMaxDistance,
+        RayTracingReflectionStrength = RayTracingReflectionStrength,
+        RayTracingGiStrength = RayTracingGiStrength,
+        RayTracingShadowStrength = RayTracingShadowStrength,
+        Taa = Taa ? 1 : 0,
+        TaaBlendFactor = TaaBlendFactor,
+        TaaSharpness = TaaSharpness,
+        ChromaticAberration = ChromaticAberration,
+        Upscaling = (uint)Upscaling,
+        RenderScale = Math.Clamp(RenderScale, 0.25f, 1f),
+        UpscaleSharpness = UpscaleSharpness,
+        OcclusionCulling = OcclusionCulling ? 1 : 0,
     };
 
     private readonly Vector4 Plane(int index) =>
@@ -739,6 +924,20 @@ public sealed class Renderer : IDisposable
     /// there would.
     /// </para>
     /// </remarks>
+    /// <summary>
+    /// Captures the cube map for a local <see cref="ReflectionProbe"/> node at
+    /// this square renderer's resolution, attaches it to the probe and returns
+    /// the baked cube texture.
+    /// </summary>
+    public Texture BakeReflectionProbe(Scene scene, Node probeNode)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(probeNode);
+        NativeError.Check(NativeMethods.tn_renderer_bake_reflection_probe(
+            Handle, scene.Handle, probeNode.Id, out uint textureId));
+        return new Texture(scene, textureId);
+    }
+
     public void RenderToCube(Scene scene, Vector3 position, Texture target)
     {
         ArgumentNullException.ThrowIfNull(scene);

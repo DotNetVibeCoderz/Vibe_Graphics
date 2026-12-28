@@ -14,25 +14,29 @@ Made by Gravicode Studios, led by Kang Fadhil.
 
 ## Three.Net Motocross (`samples/ThreeNet.Samples.MotoCross`)
 
-![Motocross](images/moto-rodin.png)
+![Motocross - High Sunset](images/moto-rodin.png)
+![Motocross - Ultra SSGI & Ray Tracing](images/moto-graphics-ultra.png)
+![Motocross - Mobile FSR 1.0](images/moto-mobile-fsr.png)
 
 ```bash
 dotnet run --project samples/ThreeNet.Samples.MotoCross
+# headless screenshot capture / tangkapan layar headless
+dotnet run --project samples/ThreeNet.Samples.MotoCross -- --capture out.png --preset high --time sunset --camera chase
 ```
 
 | Feature | Implementation |
 |---|---|
 | Circuit | Closed Catmull-Rom loop resampled per metre; kickers, tables, a double, rollers and whoops; banked berms (`Game/Track.cs`) |
-| Terrain | Analytic height field: noise hills blended into the graded corridor; coarse landscape mesh + fine track ribbon (`TerrainField`, `WorldBuilder`) |
-| Rider & bike | Rodin generated GLB (`Assets/rider-bike.glb`), scaled to 2.15 m; primitive rig as fallback (`BikeRig`) |
-| Scenery | Rodin GLBs `pine-tree`, `oak-tree`, `boulder`, `tire-stack` placed with a `ModelLibrary` (import once, `Node.Clone`); trees far from the track skip shadow maps (`Node.SetShadowsRecursive`); primitives as fallback |
-| Physics | Two contact points, suspension, surface dependent grip, slides, air control, landing impacts (`BikePhysics`) |
-| Effects | Billboard dust/roost pool, camera shake, speed FOV, headlight and floodlights at night |
-| Sound | Real-time synth on `winmm` waveOut: engine revs, wind, tyre scrub, landing thumps, lap chimes (Windows) |
+| Terrain & PBR | Analytic height field + coarse landscape mesh + fine track ribbon (`TerrainField`, `WorldBuilder`), **Image Flare** seamless dirt & grass photo textures with derived height maps (**Parallax Occlusion Mapping** on dirt ruts, **Vertex Displacement** on grass hills), `TextureTools.PackMetallicRoughness` PBR maps |
+| Rider, bike & track props | Rodin GLBs (`rider-bike`, `pine-tree`, `oak-tree`, `boulder`, `tire-stack`) + **Blender 5.2** GLBs (`start-arch`, `pit-tent`, `feather-flag`, reproducible via `tools/blender/motocross-assets.py`) with **Translucency & Subsurface Scattering** on canopy roofs, flags and foliage, clearcoat + anisotropy on the bike |
+| Decals & Reflections | **Image Flare** weathered chevron & muddy knobby tire-skid textures projected via `Scene.AddDecal` (static + live drift skid pool), glossy rainwater puddles reflecting the arch & sky via **SSR + local box-projected Reflection Probe** (`Scene.AddReflectionProbe`) |
+| Lighting & Baking | HDR `SkyMode.Procedural`, **PCSS contact-hardening soft shadows**, **Volumetric god rays**, **SSGI**, **Hybrid GPU compute ray tracing**, **CPU raytraced lightmap** baked onto the paddock pit wall (`Scene.BakeLightmap`), and spherical-harmonic `LightProbe` |
+| Presets & Post-FX | Live **Graphics panel (`G`)** + presets (`Mobile FSR 1.0`, `Balanced`, `High`, `Ultra`): MSAA / FXAA / SMAA / TAA, **FSR 1.0 & Temporal TAAU upscaling**, **Hi-Z occlusion culling**, warm motorsport **Color LUT**, bloom, vignette, film grain, chromatic aberration, DoF, toggleable motion blur |
+| Physics & Sound | Two contact points, suspension, surface dependent grip, slides, air control, landing impacts (`BikePhysics`), dust/roost particles, real-time `winmm` waveOut engine synth (Windows) |
 | Race | Ordered checkpoints, 3 laps, best lap, air time, mini map, countdown |
 
 Controls / kontrol: **W/↑** gas · **S/↓** rem · **A/D** belok · **←/→** kontrol di udara · **Space** hop ·
-**C** kamera · **T** waktu · **R** ulang · **Backspace** respawn · **H** bantuan.
+**C** kamera · **T** waktu · **G** panel grafis · **R** ulang · **Backspace** respawn · **H** bantuan.
 
 ## Griya Nusantara Residence – Home Complex CAD Viewer (`apps/HomeComplexCad`)
 

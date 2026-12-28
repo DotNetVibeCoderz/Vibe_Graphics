@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private double _statsTimer;
     private int _frames;
     private double _fps;
+    private bool _syncingUi;
 
     public MainWindow()
     {
@@ -31,37 +32,24 @@ public partial class MainWindow : Window
 
         Viewport.Scene = _game.Scene;
         Viewport.Camera = _game.CameraNode;
-        Viewport.RendererOptions = RendererOptions.Default with
-        {
-            BgraOutput = true,
-            VSync = false,
-            MsaaSamples = 4,
-            ToneMapping = ToneMapping.Aces,
-            Exposure = 1.05f,
-            Bloom = true,
-            BloomIntensity = 0.5f,
-            BloomThreshold = 1.15f,
-            Shadows = true,
-            ShadowMapSize = 2048,
-            ShadowCascades = 3,
-            ShadowDistance = 85f,
-            ShadowSoftness = 1,
-            Ssao = true,
-            SsaoRadius = 0.7f,
-            SsaoIntensity = 1.4f,
-            SsaoDirectStrength = 0.25f,
-        };
-        // Rendering happens offscreen and is blitted, so a slightly lower
-        // internal resolution keeps the frame rate up on laptop GPUs.
-        Viewport.RenderScale = 0.85;
         Viewport.MaxFramesPerSecond = 90;
         Viewport.Frame += OnFrame;
 
         CameraBox.ItemsSource = new[] { "Chase cam", "Cockpit", "Cinematic" };
         TimeBox.ItemsSource = new[] { "Morning", "Noon", "Sunset", "Night" };
+        PresetBox.ItemsSource = new[] { "Mobile (FSR 1.0)", "Balanced", "High (PCSS+Rays)", "Ultra (SSGI+RT)" };
+        AaBox.ItemsSource = new[] { "MSAA 4x", "FXAA", "SMAA", "TAA" };
+        UpscaleBox.ItemsSource = new[] { "Native 100%", "FSR 1.0 (75%)", "TAAU (75%)" };
+        RtBox.ItemsSource = new[] { "Off", "Reflections", "Hybrid" };
+
         CameraBox.SelectionChanged += (_, _) => _game.CameraView = (CameraMode)Math.Max(0, CameraBox.SelectedIndex);
-        TimeBox.SelectionChanged += (_, _) => _game.ApplyTimeOfDay((TimeOfDay)Math.Max(0, TimeBox.SelectedIndex));
-        QualityToggle.IsCheckedChanged += (_, _) => ApplyQuality(QualityToggle.IsChecked == true);
+        TimeBox.SelectionChanged += (_, _) =>
+        {
+            _game.ApplyTimeOfDay((TimeOfDay)Math.Max(0, TimeBox.SelectedIndex));
+            RefreshVolumetricForTime();
+        };
+        PresetBox.SelectionChanged += (_, _) => ApplyPreset((GraphicsPreset)Math.Max(0, PresetBox.SelectedIndex));
+        GraphicsToggle.IsCheckedChanged += (_, _) => GraphicsPanel.IsVisible = GraphicsToggle.IsChecked == true;
         SoundToggle.IsCheckedChanged += (_, _) =>
         {
             _game.Audio.Muted = SoundToggle.IsChecked != true;
@@ -70,6 +58,22 @@ public partial class MainWindow : Window
         RestartButton.Click += (_, _) => RestartRace();
         HelpButton.Click += (_, _) => ToggleHelp(true);
         CloseHelpButton.Click += (_, _) => ToggleHelp(false);
+
+        PcssCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        VolumetricCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        SsgiCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        SsrCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        OcclusionCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        LutCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        MotionBlurCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        DofCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        ChromaticCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        LensCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        AaBox.SelectionChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        UpscaleBox.SelectionChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        RtBox.SelectionChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+
+        ApplyPreset(GraphicsPreset.High);
 
         if (_game.Audio.Unavailable is { } reason)
         {
@@ -92,18 +96,116 @@ public partial class MainWindow : Window
         };
     }
 
-    private void ApplyQuality(bool high)
+    private void ApplyPreset(GraphicsPreset preset)
     {
+        RendererOptions opts = GraphicsPresets.Create(preset, _game, bgraOutput: true);
+        Viewport.RendererOptions = opts;
+        // When ThreeNet's internal smart upscaler (FSR 1.0 / TAAU) is active, keep
+        // the Avalonia host scale at 1.0 so the upscaler writes full native pixels.
+        Viewport.RenderScale = opts.Upscaling != UpscalingMode.Off
+            ? 1.0
+            : preset == GraphicsPreset.Ultra ? 0.85 : 0.9;
+        SyncControlsFromOptions(opts);
+    }
+
+    private void RefreshVolumetricForTime()
+    {
+        (Vector3 color, float density, float aniso, float intensity) = _game.GetVolumetricSettings();
         Viewport.RendererOptions = Viewport.RendererOptions with
         {
-            Shadows = high,
-            Ssao = high,
-            Bloom = high,
-            MsaaSamples = high ? 4 : 1,
-            ShadowCascades = high ? 3 : 2,
+            VolumetricFogColor = color,
+            VolumetricFogDensity = density,
+            VolumetricFogAnisotropy = aniso,
+            VolumetricFogIntensity = intensity,
         };
-        Viewport.RenderScale = high ? 0.85 : 0.7;
-        QualityToggle.Content = high ? "Effects: high" : "Effects: fast";
+    }
+
+    private void SyncControlsFromOptions(in RendererOptions o)
+    {
+        _syncingUi = true;
+        try
+        {
+            PcssCheck.IsChecked = o.ShadowPcss;
+            VolumetricCheck.IsChecked = o.VolumetricFog;
+            SsgiCheck.IsChecked = o.Ssgi;
+            SsrCheck.IsChecked = o.Ssr;
+            OcclusionCheck.IsChecked = o.OcclusionCulling;
+            LutCheck.IsChecked = o.ColorLut is not null && o.ColorLutStrength > 0.01f;
+            MotionBlurCheck.IsChecked = o.MotionBlur;
+            DofCheck.IsChecked = o.DepthOfField;
+            ChromaticCheck.IsChecked = o.ChromaticAberration > 0.0001f;
+            LensCheck.IsChecked = o.Vignette > 0.01f || o.Grain > 0.001f;
+            AaBox.SelectedIndex = o.Taa ? 3 : o.Smaa ? 2 : o.Fxaa ? 1 : 0;
+            UpscaleBox.SelectedIndex = o.Upscaling switch
+            {
+                UpscalingMode.Fsr1 => 1,
+                UpscalingMode.Temporal => 2,
+                _ => 0,
+            };
+            RtBox.SelectedIndex = o.RayTracing switch
+            {
+                RayTracingMode.Reflections => 1,
+                RayTracingMode.Hybrid => 2,
+                _ => 0,
+            };
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
+    }
+
+    private void ApplyCustomGraphicsFromPanel()
+    {
+        if (_syncingUi)
+        {
+            return;
+        }
+
+        int aa = Math.Max(0, AaBox.SelectedIndex);
+        int up = Math.Max(0, UpscaleBox.SelectedIndex);
+        int rt = Math.Max(0, RtBox.SelectedIndex);
+        UpscalingMode upscaling = up switch
+        {
+            1 => UpscalingMode.Fsr1,
+            2 => UpscalingMode.Temporal,
+            _ => UpscalingMode.Off,
+        };
+        RayTracingMode rayTracing = rt switch
+        {
+            1 => RayTracingMode.Reflections,
+            2 => RayTracingMode.Hybrid,
+            _ => RayTracingMode.Off,
+        };
+
+        bool useLut = LutCheck.IsChecked == true;
+        bool useLens = LensCheck.IsChecked == true;
+        bool useChromatic = ChromaticCheck.IsChecked == true;
+
+        Viewport.RendererOptions = Viewport.RendererOptions with
+        {
+            ShadowPcss = PcssCheck.IsChecked == true,
+            VolumetricFog = VolumetricCheck.IsChecked == true,
+            Ssgi = SsgiCheck.IsChecked == true,
+            Ssr = SsrCheck.IsChecked == true,
+            OcclusionCulling = OcclusionCheck.IsChecked == true,
+            ColorLut = useLut ? _game.WarmRaceLut : null,
+            ColorLutStrength = useLut ? 0.72f : 0f,
+            MotionBlur = MotionBlurCheck.IsChecked == true,
+            DepthOfField = DofCheck.IsChecked == true,
+            ChromaticAberration = useChromatic ? 0.002f : 0f,
+            Vignette = useLens ? 0.18f : 0f,
+            Grain = useLens ? 0.015f : 0f,
+            MsaaSamples = aa == 0 && upscaling == UpscalingMode.Off ? 4 : 1,
+            Fxaa = aa == 1,
+            Smaa = aa == 2,
+            Taa = aa == 3 && upscaling != UpscalingMode.Temporal,
+            Upscaling = upscaling,
+            RenderScale = upscaling == UpscalingMode.Off ? 1f : 0.75f,
+            UpscaleSharpness = 0.5f,
+            RayTracing = rayTracing,
+        };
+        Viewport.RenderScale = upscaling != UpscalingMode.Off ? 1.0 : 0.9;
     }
 
     private void RestartRace()
@@ -149,7 +251,7 @@ public partial class MainWindow : Window
             _frames = 0;
             _statsTimer = 0;
             FrameStats stats = Viewport.Stats;
-            StatsText.Text = $"{_fps:0} fps · {stats.DrawCalls} draws · {stats.Triangles / 1000} k tris · {stats.ShadowLayers} shadow layers";
+            StatsText.Text = $"{_fps:0} fps · {stats.DrawCalls} draws · {stats.Triangles / 1000} k tris · {stats.CulledNodes} culled · {stats.ShadowLayers} shadows";
         }
     }
 
@@ -301,6 +403,9 @@ public partial class MainWindow : Window
                 break;
             case Key.T:
                 TimeBox.SelectedIndex = (TimeBox.SelectedIndex + 1) % 4;
+                break;
+            case Key.G:
+                GraphicsToggle.IsChecked = GraphicsToggle.IsChecked != true;
                 break;
             case Key.R:
                 RestartRace();

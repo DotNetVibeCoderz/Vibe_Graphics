@@ -233,51 +233,57 @@ impl MipmapGenerator {
             return;
         }
         let pipeline = self.pipeline(device, format).clone();
-        let views: Vec<wgpu::TextureView> = (0..mip_count)
-            .map(|level| {
-                texture.create_view(&wgpu::TextureViewDescriptor {
-                    label: Some("threenet.mipmap.view"),
-                    base_mip_level: level,
-                    mip_level_count: Some(1),
-                    ..Default::default()
+        let layers = texture.depth_or_array_layers();
+        for layer in 0..layers {
+            let views: Vec<wgpu::TextureView> = (0..mip_count)
+                .map(|level| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        label: Some("threenet.mipmap.view"),
+                        dimension: Some(wgpu::TextureViewDimension::D2),
+                        base_mip_level: level,
+                        mip_level_count: Some(1),
+                        base_array_layer: layer,
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    })
                 })
-            })
-            .collect();
+                .collect();
 
-        for level in 1..mip_count as usize {
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("threenet.mipmap.bind_group"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&views[level - 1]),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("threenet.mipmap.pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &views[level],
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            pass.draw(0..3, 0..1);
+            for level in 1..mip_count as usize {
+                let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("threenet.mipmap.bind_group"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&views[level - 1]),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("threenet.mipmap.pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &views[level],
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bind_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
     }
 }
@@ -975,6 +981,8 @@ impl ResourceCache {
             &defaults.white_linear,
         );
         let custom = view_or(textures, material.textures.custom, &defaults.white_linear);
+        let height = view_or(textures, material.textures.height, &defaults.white_linear);
+        let lightmap = view_or(textures, material.textures.lightmap, &defaults.black_srgb);
         let sampler = material
             .textures
             .base_color
@@ -1018,6 +1026,14 @@ impl ResourceCache {
                     binding: 7,
                     resource: wgpu::BindingResource::TextureView(custom),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(height),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::TextureView(lightmap),
+                },
             ],
         });
 
@@ -1043,6 +1059,8 @@ impl ResourceCache {
             material.textures.emissive,
             material.textures.occlusion,
             material.textures.custom,
+            material.textures.height,
+            material.textures.lightmap,
         ] {
             let value = match slot {
                 Some(id) => {

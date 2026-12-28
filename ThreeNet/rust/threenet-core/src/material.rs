@@ -110,6 +110,13 @@ pub struct MaterialTextures {
     /// A slot the built-in shading never reads, for custom shaders to sample
     /// however they like: a wave height field, a flow map, a gradient ramp.
     pub custom: Option<TextureId>,
+    /// Grayscale height / displacement map (0 = valley, 1 = peak). Drives
+    /// vertex displacement (`displacement_scale`) and parallax occlusion
+    /// mapping (`parallax_scale`).
+    pub height: Option<TextureId>,
+    /// Pre-baked direct + indirect lighting irradiance texture. Added to
+    /// diffuse lighting scaled by `lightmap_intensity`.
+    pub lightmap: Option<TextureId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +174,29 @@ pub struct Material {
     pub anisotropy: f32,
     /// Turns the grain within the tangent plane, in radians.
     pub anisotropy_rotation: f32,
+    /// Depth scale for parallax occlusion mapping driven by `textures.height`.
+    /// 0 disables parallax mapping (tricks the eye without altering geometry).
+    pub parallax_scale: f32,
+    /// Layer count for parallax occlusion mapping (4-64).
+    pub parallax_steps: u32,
+    /// Vertex displacement amplitude along the vertex normal driven by
+    /// `textures.height` (alters geometry silhouette). 0 disables displacement.
+    pub displacement_scale: f32,
+    /// Midpoint height value that maps to zero displacement (e.g. 0.5).
+    pub displacement_bias: f32,
+    /// Thin-surface backlit light transmission (leaves, curtains, paper), 0..1.
+    /// Distinct from alpha transparency: objects behind are not clearly visible.
+    pub translucency: f32,
+    /// Tint applied to light transmitted through a translucent surface.
+    pub translucency_color: Vec3,
+    /// Subsurface scattering strength (skin, wax, marble), 0..1. Forward path only.
+    pub subsurface: f32,
+    /// Chromatic scatter colour bleeding across shadow terminators (e.g. warm red for skin).
+    pub subsurface_color: Vec3,
+    /// Wrap width / scattering softness for subsurface scattering (0.1..1.5).
+    pub subsurface_radius: f32,
+    /// Multiplier applied to `textures.lightmap` irradiance.
+    pub lightmap_intensity: f32,
     pub normal_scale: f32,
     pub occlusion_strength: f32,
     pub alpha_cutoff: f32,
@@ -212,6 +242,16 @@ impl Default for Material {
             iridescence_thickness: 400.0,
             anisotropy: 0.0,
             anisotropy_rotation: 0.0,
+            parallax_scale: 0.0,
+            parallax_steps: 16,
+            displacement_scale: 0.0,
+            displacement_bias: 0.0,
+            translucency: 0.0,
+            translucency_color: Vec3::ONE,
+            subsurface: 0.0,
+            subsurface_color: Vec3::new(1.0, 0.35, 0.2),
+            subsurface_radius: 0.5,
+            lightmap_intensity: 1.0,
             normal_scale: 1.0,
             occlusion_strength: 1.0,
             alpha_cutoff: 0.5,

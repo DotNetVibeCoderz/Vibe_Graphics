@@ -18,8 +18,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Rider and bike generated with Rodin (Hyper3D) through the rodin MCP server. -->
+    <!-- Rider, bike, scenery (Rodin + Blender) and photo/decal textures (Image Flare). -->
     <None Include="Assets\**\*.glb" CopyToOutputDirectory="PreserveNewest" LinkBase="Assets" />
+    <None Include="Assets\**\*.png" CopyToOutputDirectory="PreserveNewest" LinkBase="Assets" />
   </ItemGroup>
 
   <ItemGroup>

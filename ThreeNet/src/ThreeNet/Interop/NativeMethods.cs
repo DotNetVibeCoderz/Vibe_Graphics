@@ -779,4 +779,32 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library)]
     internal static partial int tn_app_run(NativeWindowDesc* desc, NativeAppCallbacks callbacks);
+
+    // --------------------------------- decals, reflection probes, lightmaps
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_set_decal(nint scene, uint nodeId, in NativeDecalDesc desc);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_get_decal(nint scene, uint nodeId, out NativeDecalDesc desc);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_clear_decal(nint scene, uint nodeId);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_set_reflection_probe(nint scene, uint nodeId, in NativeReflectionProbeDesc desc);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_get_reflection_probe(nint scene, uint nodeId, out NativeReflectionProbeDesc desc);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_clear_reflection_probe(nint scene, uint nodeId);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_scene_bake_lightmap(
+        nint scene, uint targetNode, in NativeLightmapDesc desc, out uint textureId);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_renderer_bake_reflection_probe(
+        nint renderer, nint scene, uint probeNode, out uint textureId);
 }

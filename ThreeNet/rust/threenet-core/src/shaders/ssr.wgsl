@@ -15,8 +15,15 @@
 struct SsrParams {
     projection: mat4x4<f32>,
     inverse_projection: mat4x4<f32>,
+    camera_world: mat4x4<f32>,
     // x = intensity, y = max distance, z = thickness, w = coarse steps
     params: vec4<f32>,
+    // xyz = probe box min, w = probe enabled (1 or 0)
+    probe_box_min: vec4<f32>,
+    // xyz = probe box max, w = probe intensity
+    probe_box_max: vec4<f32>,
+    // xyz = probe world pos, w = box projection (1 or 0)
+    probe_position: vec4<f32>,
 };
 
 @group(0) @binding(0) var color_texture: texture_2d<f32>;
@@ -25,6 +32,7 @@ struct SsrParams {
 @group(0) @binding(1) var gbuffer_texture: texture_2d<f32>;
 @group(0) @binding(2) var linear_sampler: sampler;
 @group(0) @binding(3) var<uniform> params: SsrParams;
+@group(0) @binding(4) var probe_cube: texture_cube<f32>;
 
 struct FullscreenVertex {
     @builtin(position) clip_position: vec4<f32>,
@@ -69,6 +77,25 @@ fn project(view: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
 }
 
+fn ssr_probe_fallback(origin_view: vec3<f32>, ray_view: vec3<f32>) -> vec3<f32> {
+    if (params.probe_box_min.w < 0.5) {
+        return vec3<f32>(0.0);
+    }
+    let world_pos = (params.camera_world * vec4<f32>(origin_view, 1.0)).xyz;
+    var world_ray = normalize((params.camera_world * vec4<f32>(ray_view, 0.0)).xyz);
+    if (params.probe_position.w > 0.5) {
+        let safe_dir = select(world_ray, vec3<f32>(1.0e-5), abs(world_ray) < vec3<f32>(1.0e-5));
+        let inv_dir = vec3<f32>(1.0) / safe_dir;
+        let t_max = (params.probe_box_max.xyz - world_pos) * inv_dir;
+        let t_min = (params.probe_box_min.xyz - world_pos) * inv_dir;
+        let largest = max(t_max, t_min);
+        let dist = min(min(largest.x, largest.y), largest.z);
+        let hit = world_pos + world_ray * max(dist, 0.0);
+        world_ray = normalize(hit - params.probe_position.xyz);
+    }
+    return textureSampleLevel(probe_cube, linear_sampler, world_ray, 0.0).rgb * params.probe_box_max.w;
+}
+
 @fragment
 fn fs_ssr(input: FullscreenVertex) -> @location(0) vec4<f32> {
     let source = textureSampleLevel(color_texture, linear_sampler, input.uv, 0.0);
@@ -84,10 +111,17 @@ fn fs_ssr(input: FullscreenVertex) -> @location(0) vec4<f32> {
     let origin = view_position(input.uv, depth);
     let to_surface = normalize(origin);
     let ray = reflect(to_surface, normal);
+    let cos_theta = clamp(dot(-to_surface, normal), 0.0, 1.0);
+    let fresnel = 0.04 + 0.96 * pow(1.0 - cos_theta, 5.0);
+    let base_weight = clamp(params.params.x, 0.0, 1.0) * fresnel;
 
-    // A ray heading back towards the camera would have to leave through the
-    // near plane; there is nothing on screen for it to find.
+    // A ray heading back towards the camera leaves through the near plane;
+    // fall back directly to the reflection probe when one is active.
     if (ray.z > 0.0) {
+        if (params.probe_box_min.w > 0.5) {
+            let fallback = ssr_probe_fallback(origin, ray);
+            return vec4<f32>(source.rgb + fallback * base_weight, source.a);
+        }
         return source;
     }
 
@@ -117,11 +151,7 @@ fn fs_ssr(input: FullscreenVertex) -> @location(0) vec4<f32> {
 
         let ray_depth = -sample_view.z;
         let difference = ray_depth - scene_depth;
-        // Behind a surface, but not so far behind that the ray has gone through
-        // a thin wall and out the other side into something unrelated.
         if (difference > 0.0 && difference < thickness) {
-            // Binary search between the last step in front and this one behind,
-            // which buys most of the accuracy of a fine march for four samples.
             var low = previous;
             var high = distance;
             for (var refine = 0; refine < 4; refine = refine + 1) {
@@ -143,31 +173,27 @@ fn fs_ssr(input: FullscreenVertex) -> @location(0) vec4<f32> {
         previous = distance;
     }
 
-    if (!found) {
-        return source;
+    var ssr_confidence = 0.0;
+    var reflected = vec3<f32>(0.0);
+    if (found) {
+        let edge = min(
+            min(hit_uv.x, 1.0 - hit_uv.x),
+            min(hit_uv.y, 1.0 - hit_uv.y),
+        );
+        let edge_fade = smoothstep(0.0, 0.08, edge);
+        let distance_fade = 1.0 - clamp(travelled / max_distance, 0.0, 1.0);
+        let facing_fade = clamp(-ray.z, 0.0, 1.0);
+        ssr_confidence = edge_fade * distance_fade * facing_fade;
+        reflected = textureSampleLevel(color_texture, linear_sampler, hit_uv, 0.0).rgb;
     }
 
-    // Everything that makes the reflection fade rather than stop.
-    // At the edge of the frame there is no more scene to reflect.
-    let edge = min(
-        min(hit_uv.x, 1.0 - hit_uv.x),
-        min(hit_uv.y, 1.0 - hit_uv.y),
-    );
-    let edge_fade = smoothstep(0.0, 0.08, edge);
-    // A ray that had to travel a long way is the least trustworthy, because it
-    // is the most likely to have passed behind something it never tested.
-    let distance_fade = 1.0 - clamp(travelled / max_distance, 0.0, 1.0);
-    // A reflection pointing straight back at the camera is the case screen
-    // space cannot serve, since what it wants is hidden behind the surface.
-    let facing_fade = clamp(-ray.z, 0.0, 1.0);
-    // Fresnel: a surface reflects most at a grazing angle. Without the material
-    // parameters here this is all the weighting there is, which is why the
-    // effect is strongest on floors, exactly where it is wanted.
-    let cos_theta = clamp(dot(-to_surface, normal), 0.0, 1.0);
-    let fresnel = 0.04 + 0.96 * pow(1.0 - cos_theta, 5.0);
+    // Reflection probe fallback: wherever SSR missed or faded out at the frame
+    // border, fill in the remaining reflection energy from the local probe.
+    var combined = reflected * ssr_confidence;
+    if (params.probe_box_min.w > 0.5 && ssr_confidence < 0.999) {
+        let fallback = ssr_probe_fallback(origin, ray);
+        combined = combined + fallback * (1.0 - ssr_confidence);
+    }
 
-    let weight = clamp(params.params.x, 0.0, 1.0)
-        * edge_fade * distance_fade * facing_fade * fresnel;
-    let reflected = textureSampleLevel(color_texture, linear_sampler, hit_uv, 0.0);
-    return vec4<f32>(source.rgb + reflected.rgb * weight, source.a);
+    return vec4<f32>(source.rgb + combined * base_weight, source.a);
 }

@@ -3,6 +3,81 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
+## 2026-12-28 - 0.15.0: full game graphics pipeline & Motocross showcase
+
+Audited Three.Net against a full game-graphics feature checklist ("Istilah Grafik dalam Game"), implemented every
+missing engine capability across Rust/WGSL/C ABI 38/.NET 10, and upgraded `samples/ThreeNet.Samples.MotoCross` as an
+end-to-end showcase with Blender 5.2 3D assets and Image Flare PBR photo & decal textures.
+
+- **Material & surface extensions** (`material.rs`, `shaders/material.wgsl`, `shaders/common.wgsl`, `Resources.cs`):
+  - **Height / Displacement & Parallax Occlusion Mapping**: `MaterialOptions.HeightMap` drives both vertex displacement
+    (`DisplacementScale`, `DisplacementBias`, changing mesh silhouette) and Steep Parallax Occlusion Mapping
+    (`ParallaxScale`, `ParallaxSteps`). Bound as non-filterable `height_texture` (`@binding(8)`) with manual bilinear
+    sampling to stay within WebGPU's 16-texture limit and support float maps without `FLOAT32_FILTERABLE`.
+  - **Translucency & Subsurface Scattering (SSS)**: thin backlit `Translucency` + `TranslucencyColor` (distinct from
+    alpha transparency) and wrapped chromatic `Subsurface` + `SubsurfaceColor` + `SubsurfaceRadius` for foliage, fabric,
+    skin, and wax.
+  - **Baked Lightmap slot**: `MaterialOptions.LightmapMap` (`@binding(9)`) + `LightmapIntensity` applied in both
+    forward and deferred lighting.
+  - **Photo Texture Helpers (`TextureTools.cs`)**: `MakeSeamless`, `Delight` (illumination flattening), `HeightToNormal`,
+    and `PackMetallicRoughness`.
+- **Screen-Space Projected Decals** (`decal.rs`, `renderer/decals.rs`, `shaders/decal.wgsl`, `Decal.cs`, `Scene.AddDecal`):
+  oriented box volumes rendered over the HDR scene using prepass depth+normal reconstruction and full PBR lighting,
+  normal blending, shadows, and fog in both forward and deferred paths.
+- **Lighting, Soft Shadows & Reflections**:
+  - **PCSS Contact-Hardening Soft Shadows** (`ShadowPcss`, `ShadowLightSize`): 16-tap Poisson blocker search via
+    non-comparison `shadow_depth_sampler` (`@binding(12)`) driving variable penumbra width.
+  - **Local Box-Projected Reflection Probes** (`reflection_probe.rs`, `ReflectionProbe.cs`, `Scene.AddReflectionProbe`,
+    `Renderer.BakeReflectionProbe`): local cubemap bound at `@binding(11)` with parallax box projection; **SSR**
+    (`renderer/ssr.rs`, `shaders/ssr.wgsl`) smoothly falls back to the active probe when screen-space rays miss or exit
+    the viewport.
+  - **Volumetric Lighting / Fog (God Rays)** (`renderer/volumetric.rs`, `shaders/volumetric.wgsl`): half-res
+    shadow-marched Henyey-Greenstein Mie scattering with interleaved gradient noise jitter and 5-tap upsample composite.
+  - **Real-Time SSGI** (`renderer/ssgi.rs`, `shaders/ssgi.wgsl`): half-res cosine-weighted hemisphere ray march with
+    5x5 depth/normal bilateral denoise.
+  - **CPU Raytraced Lightmap Baker & Shared BVH** (`bvh.rs`, `lightmap.rs`, `Lightmap.cs`, `Scene.BakeLightmap`):
+    16-byte-aligned flat `SceneBvh` with LOD-aware triangle budgeting (`from_scene_with_budget`), UV rasterization,
+    jittered soft shadows, multi-bounce diffuse GI, hemisphere AO, gutter dilation, and HDR `Rgba32Float` or sRGB output.
+  - **GPU Compute BVH Ray Tracing** (`renderer/raytrace.rs`, `shaders/raytrace.wgsl`): `RayTracingMode` (`Off`,
+    `Shadows`, `Reflections`, `Gi`, `Hybrid`, `PathTrace` with progressive accumulation), automatically budgeted to fit
+    the GPU adapter's `max_storage_buffer_binding_size` and gracefully skipped when `!supports_compute`.
+- **Camera, Post-Processing, Upscaling & Culling**:
+  - **Chromatic Aberration** (`RendererOptions.ChromaticAberration`) in `shaders/post.wgsl`.
+  - **Temporal Anti-Aliasing (TAA)** (`renderer/taa.rs`, `shaders/taa.wgsl`): Halton(2,3) 16-phase projection jitter,
+    depth reprojection, 3x3 YCoCg variance clipping, and adaptive sharpening.
+  - **Smart Resolution Upscaling** (`renderer/upscale.rs`, `shaders/upscale.wgsl`): `UpscalingMode` (`Off`, `Bilinear`,
+    `Fsr1` [12-tap EASU + RCAS], `Temporal` [TAAU + RCAS]) with decoupled internal 3D `RenderScale` (0.25–1.0) while post
+    and HUD stay at native resolution.
+  - **Conservative Hi-Z Occlusion Culling** (`renderer/occlusion.rs`, `RendererOptions.OcclusionCulling`): 128×64
+    inner-conservative software depth rasterizer + max-Z pyramid with zero GPU readback stalls or 1-frame pop-in.
+  - **Quality Presets**: `RendererOptions.Mobile` (FSR 1.0 + FXAA + occlusion culling, skipping expensive passes),
+    `.High` (PCSS + SSAO + SSR + volumetric god rays + TAA), and `.Ultra` (+ SSGI + hybrid GPU ray tracing).
+- **Bug fixes caught during showcase testing**:
+  - `MipmapGenerator::generate` (`resources.rs`): now iterates per array layer with explicit `D2` face views so 6-layer
+    cubemaps support full GPU mipmap chains without wgpu validation errors.
+  - `SceneBvh::from_scene_with_budget`: prevents mega-scenes (5M+ triangles) from exceeding integrated GPUs'
+    `max_storage_buffer_binding_size` during GPU ray tracing and accelerates lightmap baking.
+- **Motocross showcase upgrade (`samples/ThreeNet.Samples.MotoCross`)**:
+  - Added reproducible headless Blender 5.2 asset script (`tools/blender/motocross-assets.py`) generating
+    `start-arch.glb`, `pit-tent.glb`, and `feather-flag.glb` plus resized height maps from four **Image Flare**
+    (`rodin` MCP) textures (`dirt-photo`, `grass-photo`, `decal-chevron`, `decal-skid`).
+  - Wired POM dirt, displaced grass, translucent pit tents/flags, static + live drift projected decals, glossy wet
+    puddles (SSR + local reflection probe), baked lightmap pit wall, HDR procedural sky, warm race LUT, live graphics
+    control panel (`G`), quality presets, and `--capture` headless PNG export; refreshed README & docs screenshots.
+- **ABI 38**: extended `TnMaterialDesc` and `TnRendererDesc`; added `TnDecalDesc`, `TnReflectionProbeDesc`,
+  `TnLightmapDesc`, `tn_node_{set,get,clear}_decal`, `tn_node_{set,get,clear}_reflection_probe`,
+  `tn_scene_bake_lightmap`, and `tn_renderer_bake_reflection_probe`.
+- **Verification**: portable Rust check (`--no-default-features --features gltf-lights`) passed; Rust unit & release
+  integration tests passed (`128` unit tests + integration suite); full `.NET 10` solution built cleanly; `ThreeNet.Tests`
+  **267 passed / 0 failed** (including 16 new end-to-end tests in `GameGraphicsFeaturesTests`); `ThreeAppGen.Tests` fast
+  suite **11 passed / 0 failed**; all three Motocross presets verified visually on Intel UHD Graphics 620 (DX12).
+
+Honest notes: GPU ray tracing runs via a portable compute-shader BVH (budgeted to fit storage buffer limits) rather
+than hardware DXR/`VK_KHR_ray_query`, so dense scenes subsample triangles for RT/lightmap BVHs; the local Blender MCP
+socket (`localhost:9876`) was offline/outdated during asset authoring, so Blender 5.2 CLI ran the same script headlessly
+while Image Flare MCP generated the source photo/decal textures directly; `RendererOptions.Mobile` is verified on desktop
+DX12 and portable Rust check, not yet re-benchmarked on an Android phone.
+
 ## 2026-12-22 - 0.14.1: Linux before Ubuntu 26.04
 
 - **Fixed: the Linux library only loaded on Ubuntu 26.04 and its like.** It was linked on `ubuntu-latest`, which had moved

@@ -617,6 +617,7 @@ impl PostProcess {
                     // The bloom stages do no grading; zero is neutral there.
                     grade: [0.0; 4],
                     grade2: [0.0; 4],
+                    grade3: [0.0; 4],
                 }),
             );
             queue.write_buffer(
@@ -628,6 +629,7 @@ impl PostProcess {
                     // The bloom stages do no grading; zero is neutral there.
                     grade: [0.0; 4],
                     grade2: [0.0; 4],
+                    grade3: [0.0; 4],
                 }),
             );
             queue.write_buffer(
@@ -639,6 +641,7 @@ impl PostProcess {
                     // The bloom stages do no grading; zero is neutral there.
                     grade: [0.0; 4],
                     grade2: [0.0; 4],
+                    grade3: [0.0; 4],
                 }),
             );
 
@@ -699,6 +702,7 @@ impl PostProcess {
                     settings.brightness,
                     lut_strength,
                 ],
+                grade3: [settings.chromatic_aberration.max(0.0), 0.0, 0.0, 0.0],
             }),
         );
 
@@ -767,6 +771,7 @@ impl PostProcess {
                     ],
                     grade: [0.0; 4],
                     grade2: [0.0; 4],
+                    grade3: [0.0; 4],
                 }),
             );
             if settings.smaa {
@@ -824,6 +829,8 @@ pub struct PostSettings {
     pub smaa: bool,
     /// How much of the colour lookup table to apply; 0 is off and skips it.
     pub color_lut_strength: f32,
+    /// Lens chromatic aberration strength; 0 is off.
+    pub chromatic_aberration: f32,
 }
 
 impl Default for PostSettings {
@@ -844,6 +851,7 @@ impl Default for PostSettings {
             fxaa: false,
             smaa: false,
             color_lut_strength: 0.0,
+            chromatic_aberration: 0.0,
         }
     }
 }
