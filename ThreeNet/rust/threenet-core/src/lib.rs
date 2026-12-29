@@ -33,6 +33,7 @@ pub mod material;
 pub mod meshopt_tools;
 pub mod overlay;
 pub mod physics;
+pub mod planar_reflection;
 pub mod ply;
 pub mod math;
 pub mod raycast;
@@ -58,6 +59,7 @@ pub use light::{Light, LightKind};
 pub use lightmap::LightmapOptions;
 pub use material::{AlphaMode, Material, ShadingModel};
 pub use math::Transform;
+pub use planar_reflection::PlanarReflection;
 pub use reflection_probe::ReflectionProbe;
 pub use renderer::{
     Capabilities, DebugView, RayTracingMode, RenderPath, Renderer, RendererConfig, ToneMapping,
@@ -71,7 +73,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// ABI revision of the exported C surface. Bumped whenever an exported symbol
 /// changes shape; the managed side refuses to load a mismatching binary.
-pub const ABI_VERSION: u32 = 38;
+pub const ABI_VERSION: u32 = 39;
 
 /// Returns a process wide unique, non zero version stamp for geometry, material and texture data.
 ///

@@ -253,6 +253,12 @@ public struct RendererOptions
     /// meshes completely hidden behind closer occluders.
     /// </summary>
     public bool OcclusionCulling;
+    /// <summary>
+    /// Enables real-time planar reflections for scene nodes carrying a
+    /// <see cref="PlanarReflection"/> component (mirrors, calm water). Renders
+    /// an extra mirrored scene pass so off-screen geometry reflects accurately.
+    /// </summary>
+    public bool PlanarReflections;
 
     public Vector4[]? ClipPlanes;
 
@@ -282,6 +288,7 @@ public struct RendererOptions
         RenderScale = 0.75f,
         UpscaleSharpness = 0.5f,
         OcclusionCulling = true,
+        PlanarReflections = false,
     };
 
     /// <summary>High quality desktop preset: PCSS soft shadows, SSAO, SSR, TAA, bloom and volumetric fog.</summary>
@@ -392,6 +399,7 @@ public struct RendererOptions
         RenderScale = 1f;
         UpscaleSharpness = 0.5f;
         OcclusionCulling = false;
+        PlanarReflections = true;
     }
 
     internal NativeRendererDesc ToNative() => new()
@@ -479,6 +487,7 @@ public struct RendererOptions
         RenderScale = Math.Clamp(RenderScale, 0.25f, 1f),
         UpscaleSharpness = UpscaleSharpness,
         OcclusionCulling = OcclusionCulling ? 1 : 0,
+        PlanarReflections = PlanarReflections ? 1 : 0,
     };
 
     private readonly Vector4 Plane(int index) =>

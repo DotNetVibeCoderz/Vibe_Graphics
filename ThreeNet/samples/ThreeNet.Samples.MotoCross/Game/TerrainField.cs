@@ -20,8 +20,74 @@ public sealed class TerrainField(Track track)
 
     private readonly Track _track = track;
     private readonly List<int>[] _buckets = BuildBuckets(track);
+    private readonly PondInfo _pond = ComputePond(track);
 
     public Track Track => _track;
+
+    /// <summary>World XZ centre of the calm mirror pond beside the start straight.</summary>
+    public Vector2 PondCenter => _pond.Center;
+
+    /// <summary>Unit axis along the pond's length (parallel to the start straight).</summary>
+    public Vector2 PondAxisAlong => _pond.AxisAlong;
+
+    /// <summary>Unit axis across the pond's width.</summary>
+    public Vector2 PondAxisAcross => _pond.AxisAcross;
+
+    /// <summary>Half-length of the pond along the start straight, in metres.</summary>
+    public float PondRadiusAlong => _pond.RadiusAlong;
+
+    /// <summary>Half-width of the pond perpendicular to the start straight, in metres.</summary>
+    public float PondRadiusAcross => _pond.RadiusAcross;
+
+    /// <summary>Water surface elevation of the calm mirror pond, in world Y metres.</summary>
+    public float PondWaterLevel => _pond.WaterLevel;
+
+    private readonly record struct PondInfo(
+        Vector2 Center,
+        Vector2 AxisAlong,
+        Vector2 AxisAcross,
+        float RadiusAlong,
+        float RadiusAcross,
+        float WaterLevel);
+
+    private static PondInfo ComputePond(Track track)
+    {
+        Vector3 start = track.PositionAt(2f);
+        Vector3 tangent = track.TangentAt(2f);
+        Vector3 right = Vector3.Normalize(new Vector3(tangent.Z, 0f, -tangent.X));
+        // Placed on the right-hand side of the start straight, clear of the track shoulder
+        // and framed in front of the pines, boulders and pit wall for dramatic planar reflections.
+        Vector3 centre3 = start - (right * (Track.HalfWidth + 10.6f)) + (tangent * 2.5f);
+        Vector2 center = new(centre3.X, centre3.Z);
+        Vector2 along = Vector2.Normalize(new Vector2(tangent.X, tangent.Z));
+        Vector2 across = new(-along.Y, along.X);
+        const float rAlong = 10.5f;
+        const float rAcross = 5.6f;
+
+        // Pick a natural water elevation slightly below the lowest point of the surrounding bank.
+        float minRim = float.MaxValue;
+        for (int i = 0; i < 16; i++)
+        {
+            float a = i * (MathF.Tau / 16f);
+            Vector2 p = center + (along * (MathF.Cos(a) * rAlong)) + (across * (MathF.Sin(a) * rAcross));
+            minRim = MathF.Min(minRim, HillHeight(p.X, p.Y));
+        }
+
+        float waterLevel = minRim - 0.14f;
+        return new PondInfo(center, along, across, rAlong, rAcross, waterLevel);
+    }
+
+    /// <summary>
+    /// Normalized elliptical distance from the pond centre: &lt; 1 is inside the water,
+    /// 1..1.45 is the sloping shoreline bank.
+    /// </summary>
+    public float PondNormalizedDistance(float x, float z)
+    {
+        Vector2 d = new Vector2(x, z) - _pond.Center;
+        float u = Vector2.Dot(d, _pond.AxisAlong) / _pond.RadiusAlong;
+        float v = Vector2.Dot(d, _pond.AxisAcross) / _pond.RadiusAcross;
+        return MathF.Sqrt((u * u) + (v * v));
+    }
 
     private static List<int>[] BuildBuckets(Track track)
     {
@@ -104,6 +170,15 @@ public sealed class TerrainField(Track track)
     public GroundSample Sample(float x, float z)
     {
         float hill = HillHeight(x, z);
+        // Carve a smooth recessed basin for the trackside calm mirror pond.
+        float pondDist = PondNormalizedDistance(x, z);
+        if (pondDist < 1.55f)
+        {
+            float basin = 1f - Smoothstep(0.65f, 1.55f, pondDist);
+            float bedY = _pond.WaterLevel - 0.95f;
+            hill = float.Lerp(hill, MathF.Min(hill, bedY), basin);
+        }
+
         (float lateral, float lapDistance, _) = NearestTrackPoint(x, z);
         float absolute = MathF.Abs(lateral);
         if (absolute > Track.HalfWidth + Track.ShoulderWidth + 6f)

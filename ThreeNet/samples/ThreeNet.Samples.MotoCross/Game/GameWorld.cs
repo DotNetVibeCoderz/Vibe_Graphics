@@ -9,6 +9,7 @@ public enum CameraMode
     Chase,
     Cockpit,
     Cinematic,
+    PondShowcase,
 }
 
 public enum TimeOfDay
@@ -103,6 +104,12 @@ public sealed class GameWorld : IDisposable
     public Track Track => _track;
 
     public GameAudio Audio => _audio;
+
+    /// <summary>Total GPU-instanced procedural foliage, stones and valley pines placed.</summary>
+    public int ProceduralInstanceCount => _world.ProceduralInstanceCount;
+
+    /// <summary>Number of frustum-culled spatial chunk nodes holding all procedural instances.</summary>
+    public int ProceduralChunkCount => _world.ProceduralChunkCount;
 
     /// <summary>Warm motorsport broadcast LUT (16³ strip) for <see cref="RendererOptions.ColorLut"/>.</summary>
     public Texture WarmRaceLut { get; }
@@ -511,6 +518,21 @@ public sealed class GameWorld : IDisposable
                 desired = bikePosition + new Vector3(MathF.Cos(angle) * 9f, 4.5f, MathF.Sin(angle) * 9f);
                 target = bikePosition + new Vector3(0f, 0.9f, 0f);
                 _cameraPosition = Vector3.Lerp(_cameraPosition, desired, 1f - MathF.Exp(-4f * dt));
+                break;
+
+            case CameraMode.PondShowcase:
+                // Low scenic vantage across the calm mirror pond showing planar reflections of the
+                // start arch, pit wall, pine crowns & golden sky plus procedural shoreline foliage.
+                Vector2 pc = _terrain.PondCenter;
+                Vector2 along = _terrain.PondAxisAlong;
+                Vector2 across = _terrain.PondAxisAcross;
+                Vector2 camXZ = pc - (along * 12.2f) + (across * 2.2f);
+                float camGround = _terrain.HeightAt(camXZ.X, camXZ.Y);
+                desired = new Vector3(camXZ.X, MathF.Max(camGround + 1.4f, _terrain.PondWaterLevel + 2.15f), camXZ.Y);
+                Vector2 lookXZ = pc + (along * 5.0f) - (across * 1.2f);
+                target = new Vector3(lookXZ.X, _terrain.PondWaterLevel + 1.5f, lookXZ.Y);
+                _cameraPosition = desired;
+                _cameraTarget = target;
                 break;
 
             default:

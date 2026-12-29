@@ -15,25 +15,27 @@ Made by Gravicode Studios, led by Kang Fadhil.
 ## Three.Net Motocross (`samples/ThreeNet.Samples.MotoCross`)
 
 ![Motocross - High Sunset](images/moto-rodin.png)
+![Motocross - Planar Reflection Pond & Procedural Instancing](images/moto-planar-pond.png)
 ![Motocross - Ultra SSGI & Ray Tracing](images/moto-graphics-ultra.png)
 ![Motocross - Mobile FSR 1.0](images/moto-mobile-fsr.png)
 
 ```bash
 dotnet run --project samples/ThreeNet.Samples.MotoCross
 # headless screenshot capture / tangkapan layar headless
-dotnet run --project samples/ThreeNet.Samples.MotoCross -- --capture out.png --preset high --time sunset --camera chase
+dotnet run --project samples/ThreeNet.Samples.MotoCross -- --capture out.png --preset high --time sunset --camera pond
 ```
 
 | Feature | Implementation |
 |---|---|
 | Circuit | Closed Catmull-Rom loop resampled per metre; kickers, tables, a double, rollers and whoops; banked berms (`Game/Track.cs`) |
-| Terrain & PBR | Analytic height field + coarse landscape mesh + fine track ribbon (`TerrainField`, `WorldBuilder`), **Image Flare** seamless dirt & grass photo textures with derived height maps (**Parallax Occlusion Mapping** on dirt ruts, **Vertex Displacement** on grass hills), `TextureTools.PackMetallicRoughness` PBR maps |
+| Terrain & PBR | Analytic height field + carved trackside pond basin + coarse landscape mesh + fine track ribbon (`TerrainField`, `WorldBuilder`), **Image Flare** seamless dirt & grass photo textures with derived height maps (**Parallax Occlusion Mapping** on dirt ruts, **Vertex Displacement** on grass hills), `TextureTools.PackMetallicRoughness` PBR maps |
+| Procedural Instancing | **7,071 GPU-instanced natural objects** across `103` frustum-culled spatial chunks (`Scene.AddProceduralInstances` / `ProceduralInstancer`): 4,800 clustered 7-blade grass tufts, 950 golden scrub clusters, 1,100 Poisson-disk shoreline/shoulder stones, and 420 outer valley pines with randomized yaw, tilt, non-uniform scale and instanced shadows |
+| Planar Reflections & Decals | Calm trackside mirror pond with real-time **`Node.PlanarReflection`** (re-renders mirrored scene so off-screen trees, clouds, start arch and pit wall reflect vividly in the water), plus **Image Flare** chevron & tire-skid `Scene.AddDecal` projections and SSR + local `ReflectionProbe` puddles |
 | Rider, bike & track props | Rodin GLBs (`rider-bike`, `pine-tree`, `oak-tree`, `boulder`, `tire-stack`) + **Blender 5.2** GLBs (`start-arch`, `pit-tent`, `feather-flag`, reproducible via `tools/blender/motocross-assets.py`) with **Translucency & Subsurface Scattering** on canopy roofs, flags and foliage, clearcoat + anisotropy on the bike |
-| Decals & Reflections | **Image Flare** weathered chevron & muddy knobby tire-skid textures projected via `Scene.AddDecal` (static + live drift skid pool), glossy rainwater puddles reflecting the arch & sky via **SSR + local box-projected Reflection Probe** (`Scene.AddReflectionProbe`) |
 | Lighting & Baking | HDR `SkyMode.Procedural`, **PCSS contact-hardening soft shadows**, **Volumetric god rays**, **SSGI**, **Hybrid GPU compute ray tracing**, **CPU raytraced lightmap** baked onto the paddock pit wall (`Scene.BakeLightmap`), and spherical-harmonic `LightProbe` |
-| Presets & Post-FX | Live **Graphics panel (`G`)** + presets (`Mobile FSR 1.0`, `Balanced`, `High`, `Ultra`): MSAA / FXAA / SMAA / TAA, **FSR 1.0 & Temporal TAAU upscaling**, **Hi-Z occlusion culling**, warm motorsport **Color LUT**, bloom, vignette, film grain, chromatic aberration, DoF, toggleable motion blur |
+| Presets & Post-FX | Live **Graphics panel (`G`)** + presets (`Mobile FSR 1.0`, `Balanced`, `High`, `Ultra`): Planar Reflections toggle, MSAA / FXAA / SMAA / TAA, **FSR 1.0 & Temporal TAAU upscaling**, **Hi-Z occlusion culling**, warm motorsport **Color LUT**, bloom, vignette, film grain, chromatic aberration, DoF, toggleable motion blur |
 | Physics & Sound | Two contact points, suspension, surface dependent grip, slides, air control, landing impacts (`BikePhysics`), dust/roost particles, real-time `winmm` waveOut engine synth (Windows) |
-| Race | Ordered checkpoints, 3 laps, best lap, air time, mini map, countdown |
+| Race | Ordered checkpoints, 3 laps, best lap, air time, mini map, countdown, **Mirror pond** camera (`C`) |
 
 Controls / kontrol: **W/↑** gas · **S/↓** rem · **A/D** belok · **←/→** kontrol di udara · **Space** hop ·
 **C** kamera · **T** waktu · **G** panel grafis · **R** ulang · **Backspace** respawn · **H** bantuan.

@@ -63,6 +63,7 @@ internal static class Program
                     {
                         "cockpit" => CameraMode.Cockpit,
                         "cinematic" => CameraMode.Cinematic,
+                        "pond" => CameraMode.PondShowcase,
                         _ => CameraMode.Chase,
                     };
                     break;
@@ -118,7 +119,8 @@ internal static class Program
         Console.WriteLine(
             $"Captured {outputPath} ({options.Width}x{options.Height}, preset={preset}, time={time}, cam={cameraMode}) " +
             $"init={initMs}ms render({steps}f)={renderMs}ms draws={stats.DrawCalls} tris={stats.Triangles} " +
-            $"visible={stats.VisibleNodes} culled={stats.CulledNodes} shadows={stats.ShadowLayers} adapter={renderer.AdapterName}");
+            $"visible={stats.VisibleNodes} culled={stats.CulledNodes} shadows={stats.ShadowLayers} " +
+            $"procInstances={world.ProceduralInstanceCount}({world.ProceduralChunkCount} chunks) adapter={renderer.AdapterName}");
         return 0;
     }
 

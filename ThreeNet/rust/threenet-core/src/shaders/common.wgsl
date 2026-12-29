@@ -77,6 +77,12 @@ struct Frame {
     probe_position: vec4<f32>,
     // x = blend distance, yzw reserved
     probe_extra: vec4<f32>,
+    // Planar reflection mirrored view-projection matrix
+    planar_view_proj: mat4x4<f32>,
+    // Planar reflection world plane: xyz = unit normal, w = -dot(normal, point)
+    planar_plane: vec4<f32>,
+    // x = intensity (>0 enabled), y = normal distortion, z = max roughness, w = plane tolerance
+    planar_params: vec4<f32>,
 };
 
 /// True where a fragment falls behind one of the clipping planes. Called at the
@@ -139,6 +145,7 @@ struct ShadowData {
 @group(0) @binding(10) var scene_color_texture: texture_2d<f32>;
 @group(0) @binding(11) var reflection_probe_cube: texture_cube<f32>;
 @group(0) @binding(12) var shadow_depth_sampler: sampler;
+@group(0) @binding(13) var planar_reflection_texture: texture_2d<f32>;
 
 /// Everything the lighting needs about one shaded point. Custom surface
 /// shaders receive and return this struct.
@@ -979,7 +986,8 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
     let has_environment = frame.misc.y > 0.5;
     let has_procedural_sky = frame.sky_sun.w > 1.5;
     let has_reflection_probe = frame.probe_box_min.w > 0.5;
-    if (TN_IBL && (has_environment || has_procedural_sky || has_reflection_probe) && surface.shading_model == SHADING_PBR) {
+    let has_planar_reflection = frame.planar_params.x > 0.001;
+    if (TN_IBL && (has_environment || has_procedural_sky || has_reflection_probe || has_planar_reflection) && surface.shading_model == SHADING_PBR) {
         let f0 = surface_f0(surface);
         let n_dot_v = max(dot(surface.normal, view), 1e-4);
         let reflected = reflect(-view, surface.normal);
@@ -1014,6 +1022,34 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
                 }
             }
         }
+        var planar_boost = vec3<f32>(0.0);
+        if (has_planar_reflection) {
+            let plane_dist = abs(dot(frame.planar_plane.xyz, world_position) + frame.planar_plane.w);
+            let n_align = dot(surface.normal, frame.planar_plane.xyz);
+            let eff_rough = mix(surface.roughness, min(surface.roughness, surface.clearcoat_roughness), surface.clearcoat);
+            let tol = max(frame.planar_params.w, 0.01);
+            let dist_w = 1.0 - smoothstep(tol * 0.5, tol, plane_dist);
+            let align_w = smoothstep(0.2, 0.7, n_align);
+            let max_r = max(frame.planar_params.z, 0.02);
+            let rough_w = 1.0 - smoothstep(max_r * 0.5, max_r, eff_rough);
+            let planar_w = dist_w * align_w * rough_w;
+            if (planar_w > 0.001) {
+                let p_clip = frame.planar_view_proj * vec4<f32>(world_position, 1.0);
+                let p_ndc = p_clip.xy / max(p_clip.w, 1.0e-5);
+                var p_uv = vec2<f32>(p_ndc.x * 0.5 + 0.5, 0.5 - p_ndc.y * 0.5);
+                // Ripple distortion tangent to the reflector plane.
+                let n_dev = surface.normal - frame.planar_plane.xyz * n_align;
+                let distort = vec2<f32>(n_dev.x + n_dev.y * 0.5, n_dev.z) * frame.planar_params.y;
+                p_uv = clamp(p_uv + distort, vec2<f32>(0.002), vec2<f32>(0.998));
+                let planar_col = textureSampleLevel(planar_reflection_texture, ao_sampler, p_uv, 0.0).rgb * frame.planar_params.x;
+                prefiltered = mix(prefiltered, planar_col, planar_w);
+                // Clearcoat calm water / wet mirror surfaces get crisp dielectric Fresnel reflection.
+                if (surface.clearcoat > 0.01) {
+                    let coat_f = fresnel_schlick_roughness(n_dot_v, vec3<f32>(0.04), surface.clearcoat_roughness);
+                    planar_boost = planar_col * coat_f * surface.clearcoat * planar_w;
+                }
+            }
+        }
         var f = fresnel_schlick_roughness(n_dot_v, f0, surface.roughness);
         if (TN_EXTENDED && surface.iridescence > 0.0) {
             // The film colours what the surface takes from the environment as
@@ -1031,7 +1067,7 @@ fn shade_surface(surface_in: Surface, world_position: vec3<f32>, view_depth: f32
             );
         }
         let kd = (vec3<f32>(1.0) - f) * (1.0 - surface.metallic);
-        ambient = ambient + (kd * irradiance * surface.albedo + prefiltered * f) * surface.occlusion;
+        ambient = ambient + (kd * irradiance * surface.albedo + prefiltered * f + planar_boost) * surface.occlusion;
     }
 
     return lit * mix(1.0, ao, frame.screen.w) + ambient + surface.emissive;

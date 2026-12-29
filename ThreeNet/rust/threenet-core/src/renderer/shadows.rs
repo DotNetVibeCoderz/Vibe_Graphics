@@ -64,6 +64,7 @@ impl Default for ShadowSettings {
 #[derive(Debug, Clone, Copy)]
 pub struct ShadowCaster {
     pub geometry: GeometryId,
+    pub instances: Option<crate::scene::NodeId>,
     pub object_offset: u32,
     pub center: Vec3,
     pub radius: f32,
@@ -95,6 +96,7 @@ pub struct ShadowMaps {
     pass_bind_group: wgpu::BindGroup,
     pass_stride: u32,
     pipeline: wgpu::RenderPipeline,
+    instanced_pipeline: wgpu::RenderPipeline,
     /// Bumped whenever the texture is recreated, so dependent bind groups rebuild.
     generation: u64,
     /// Layers currently allocated in the array.
@@ -158,38 +160,50 @@ impl ShadowMaps {
             bind_group_layouts: &[Some(&pass_layout), Some(object_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("threenet.pipeline.shadow"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_shadow"),
-                buffers: &[Some(Vertex::LAYOUT)],
-                compilation_options: Default::default(),
-            },
-            fragment: None,
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                // No culling: thin and open geometry (planes, leaves) must still cast.
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                // Slope scaled bias removes most acne before the shader offsets kick in.
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
+        let make_shadow_pipeline = |label, entry, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    buffers,
+                    compilation_options: Default::default(),
                 },
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                fragment: None,
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    // No culling: thin and open geometry (planes, leaves) must still cast.
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    // Slope scaled bias removes most acne before the shader offsets kick in.
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make_shadow_pipeline(
+            "threenet.pipeline.shadow",
+            "vs_shadow",
+            &[Some(Vertex::LAYOUT)],
+        );
+        let instanced_pipeline = make_shadow_pipeline(
+            "threenet.pipeline.shadow_instanced",
+            "vs_shadow_instanced",
+            &[Some(Vertex::LAYOUT), Some(Vertex::INSTANCE_LAYOUT)],
+        );
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("threenet.shadow.sampler"),
@@ -233,6 +247,7 @@ impl ShadowMaps {
             pass_bind_group,
             pass_stride,
             pipeline,
+            instanced_pipeline,
             generation: 0,
             allocated_layers: DEFAULT_SHADOW_LAYERS,
             layers: Vec::new(),
@@ -501,6 +516,7 @@ impl ShadowMaps {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.pass_bind_group, &[offset]);
+            let mut is_instanced = false;
 
             for caster in casters {
                 if !frustum.intersects_sphere(caster.center, caster.radius) {
@@ -512,14 +528,31 @@ impl ShadowMaps {
                 if mesh.topology != Topology::TriangleList {
                     continue;
                 }
+                let instances = caster.instances.and_then(|id| resources.instances(id));
+                let want_instanced = instances.is_some();
+                if want_instanced != is_instanced {
+                    pass.set_pipeline(if want_instanced {
+                        &self.instanced_pipeline
+                    } else {
+                        &self.pipeline
+                    });
+                    is_instanced = want_instanced;
+                }
                 pass.set_bind_group(1, object_bind_group, &[caster.object_offset]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                let copies = match instances {
+                    Some(gpu) => {
+                        pass.set_vertex_buffer(1, gpu.buffer.slice(..));
+                        gpu.count
+                    }
+                    None => 1,
+                };
                 match &mesh.index_buffer {
                     Some(index_buffer) => {
                         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                        pass.draw_indexed(0..mesh.index_count, 0, 0..copies);
                     }
-                    None => pass.draw(0..mesh.vertex_count, 0..1),
+                    None => pass.draw(0..mesh.vertex_count, 0..copies),
                 }
                 draw_calls += 1;
             }

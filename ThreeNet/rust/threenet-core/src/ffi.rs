@@ -17,6 +17,7 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use crate::animation::{AnimationClip, AnimationPlayer, Channel, Interpolation, TargetPath};
 use crate::decal::Decal;
 use crate::lightmap::LightmapOptions;
+use crate::planar_reflection::PlanarReflection;
 use crate::reflection_probe::ReflectionProbe;
 use crate::renderer::{DebugView, RayTracingMode, RenderPath, UpscalingMode};
 use crate::shader::{CustomShader, ShaderLanguage};
@@ -769,6 +770,8 @@ pub struct TnRendererDesc {
     pub upscale_sharpness: f32,
     /// Conservative Hi-Z occlusion culling.
     pub occlusion_culling: i32,
+    /// Real-time planar reflections on mirror / calm-water planes.
+    pub planar_reflections: i32,
 }
 
 impl From<TnRendererDesc> for RendererConfig {
@@ -858,6 +861,7 @@ impl From<TnRendererDesc> for RendererConfig {
             render_scale: value.render_scale,
             upscale_sharpness: value.upscale_sharpness,
             occlusion_culling: value.occlusion_culling != 0,
+            planar_reflections: value.planar_reflections != 0,
         }
     }
 }
@@ -5948,4 +5952,99 @@ pub unsafe extern "C" fn tn_renderer_bake_reflection_probe(
         }
         Err(error) => fail(error),
     }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TnPlanarReflectionDesc {
+    pub normal: TnVec3,
+    pub resolution_scale: f32,
+    pub intensity: f32,
+    pub distortion: f32,
+    pub clip_bias: f32,
+    pub max_roughness: f32,
+    pub plane_tolerance: f32,
+    pub enabled: i32,
+}
+
+impl From<TnPlanarReflectionDesc> for PlanarReflection {
+    fn from(value: TnPlanarReflectionDesc) -> Self {
+        PlanarReflection {
+            normal: Vec3::from(value.normal).normalize_or(Vec3::Y),
+            resolution_scale: value.resolution_scale.clamp(0.25, 1.0),
+            intensity: value.intensity.clamp(0.0, 2.0),
+            distortion: value.distortion.clamp(0.0, 0.25),
+            clip_bias: value.clip_bias,
+            max_roughness: value.max_roughness.clamp(0.02, 1.0),
+            plane_tolerance: value.plane_tolerance.clamp(0.01, 20.0),
+            enabled: value.enabled != 0,
+        }
+    }
+}
+
+impl From<PlanarReflection> for TnPlanarReflectionDesc {
+    fn from(value: PlanarReflection) -> Self {
+        Self {
+            normal: value.normal.into(),
+            resolution_scale: value.resolution_scale,
+            intensity: value.intensity,
+            distortion: value.distortion,
+            clip_bias: value.clip_bias,
+            max_roughness: value.max_roughness,
+            plane_tolerance: value.plane_tolerance,
+            enabled: i32::from(value.enabled),
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_set_planar_reflection(
+    scene: *mut Scene,
+    node_id: u32,
+    desc: *const TnPlanarReflectionDesc,
+) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(desc) = (unsafe { desc.as_ref() }) else {
+        set_last_error("planar reflection descriptor is null");
+        return status::NULL_POINTER;
+    };
+    let Some(node) = scene.node_mut(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    node.planar_reflection = Some(PlanarReflection::from(*desc));
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_get_planar_reflection(
+    scene: *const Scene,
+    node_id: u32,
+    out_desc: *mut TnPlanarReflectionDesc,
+) -> i32 {
+    let Some(scene) = (unsafe { scene.as_ref() }) else {
+        set_last_error("scene pointer is null");
+        return status::NULL_POINTER;
+    };
+    let Some(out) = (unsafe { out_desc.as_mut() }) else {
+        set_last_error("output descriptor is null");
+        return status::NULL_POINTER;
+    };
+    let Some(node) = scene.node(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    let Some(reflector) = node.planar_reflection else {
+        return status::INVALID_HANDLE;
+    };
+    *out = TnPlanarReflectionDesc::from(reflector);
+    status::OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tn_node_clear_planar_reflection(scene: *mut Scene, node_id: u32) -> i32 {
+    let scene = scene_ref!(scene);
+    let Some(node) = scene.node_mut(node_id) else {
+        return fail(Error::InvalidHandle("node"));
+    };
+    node.planar_reflection = None;
+    status::OK
 }

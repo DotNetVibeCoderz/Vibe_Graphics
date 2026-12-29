@@ -807,4 +807,13 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial int tn_renderer_bake_reflection_probe(
         nint renderer, nint scene, uint probeNode, out uint textureId);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_set_planar_reflection(nint scene, uint nodeId, in NativePlanarReflectionDesc desc);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_get_planar_reflection(nint scene, uint nodeId, out NativePlanarReflectionDesc desc);
+
+    [LibraryImport(Library)]
+    internal static partial int tn_node_clear_planar_reflection(nint scene, uint nodeId);
 }

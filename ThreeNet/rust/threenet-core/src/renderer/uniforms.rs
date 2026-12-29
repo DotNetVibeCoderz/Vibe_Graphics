@@ -53,6 +53,12 @@ pub struct FrameUniform {
     pub probe_position: [f32; 4],
     /// `x` = blend distance, `yzw` reserved.
     pub probe_extra: [f32; 4],
+    /// Planar reflection mirrored view-projection matrix.
+    pub planar_view_proj: [[f32; 4]; 4],
+    /// Planar reflection world plane: `xyz` = unit normal, `w` = `-dot(normal, point)`.
+    pub planar_plane: [f32; 4],
+    /// `x` = intensity (>0 enabled), `y` = normal distortion, `z` = max roughness, `w` = plane tolerance.
+    pub planar_params: [f32; 4],
 }
 
 impl FrameUniform {
@@ -75,6 +81,7 @@ impl FrameUniform {
         sky_params: [f32; 4],
         clip_planes: &[[f32; 4]],
         reflection_probe: ([f32; 4], [f32; 4], [f32; 4], [f32; 4]),
+        planar: ([[f32; 4]; 4], [f32; 4], [f32; 4]),
     ) -> Self {
         let view_projection = projection * view;
         Self {
@@ -132,6 +139,9 @@ impl FrameUniform {
             probe_box_max: reflection_probe.1,
             probe_position: reflection_probe.2,
             probe_extra: reflection_probe.3,
+            planar_view_proj: planar.0,
+            planar_plane: planar.1,
+            planar_params: planar.2,
         }
     }
 
@@ -140,8 +150,12 @@ impl FrameUniform {
     pub fn features(&self, shadows: bool) -> u32 {
         use crate::renderer::pipeline::features::*;
         let mut mask = 0;
-        // Environment map (misc.y), procedural sky (sky_sun.w = 2), or local reflection probe.
-        if self.misc[1] > 0.5 || self.sky_sun[3] > 1.5 || self.probe_box_min[3] > 0.5 {
+        // Environment map (misc.y), procedural sky (sky_sun.w = 2), local probe, or planar reflection.
+        if self.misc[1] > 0.5
+            || self.sky_sun[3] > 1.5
+            || self.probe_box_min[3] > 0.5
+            || self.planar_params[0] > 0.001
+        {
             mask |= IBL;
         }
         if self.debug[0] > 0.5 {

@@ -357,6 +357,7 @@ internal struct NativeRendererDesc
     public float RenderScale;
     public float UpscaleSharpness;
     public int OcclusionCulling;
+    public int PlanarReflections;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -573,4 +574,17 @@ internal struct NativeLightmapDesc
     public float ShadowSoftness;
     public uint DilationPixels;
     public int Hdr;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativePlanarReflectionDesc
+{
+    public Vector3 Normal;
+    public float ResolutionScale;
+    public float Intensity;
+    public float Distortion;
+    public float ClipBias;
+    public float MaxRoughness;
+    public float PlaneTolerance;
+    public int Enabled;
 }

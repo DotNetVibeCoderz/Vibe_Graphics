@@ -116,6 +116,7 @@
           <CheckBox x:Name="VolumetricCheck" Content="Volumetric God Rays" FontSize="12" />
           <CheckBox x:Name="SsgiCheck" Content="SSGI (Bounce GI)" FontSize="12" />
           <CheckBox x:Name="SsrCheck" Content="SSR + Reflection Probe" FontSize="12" />
+          <CheckBox x:Name="PlanarCheck" Content="Planar Reflections (Pond)" FontSize="12" />
           <Grid ColumnDefinitions="82,*" Margin="0,2,0,4">
             <TextBlock Classes="label" Text="RAY TRACE" VerticalAlignment="Center" />
             <ComboBox x:Name="RtBox" Grid.Column="1" HorizontalAlignment="Stretch" FontSize="12" />
@@ -164,7 +165,7 @@
         <StackPanel Spacing="10">
           <TextBlock Classes="hud" FontSize="22" FontWeight="Bold" Text="Three.Net Motocross" />
           <TextBlock Classes="hud" FontSize="12" Foreground="#9BA7B4" TextWrapping="Wrap"
-                     Text="Gravicode Studios (led by Kang Fadhil). Graphics showcase: Image Flare PBR photo textures + parallax/displacement maps, Blender truss arch &amp; translucent tents/flags, projected track decals, PCSS soft shadows, volumetric god rays, baked lightmap, local reflection probe + SSR, SSGI, GPU ray tracing, TAA, FSR 1.0/TAAU upscaling, LUT grading &amp; Hi-Z occlusion culling." />
+                     Text="Gravicode Studios (led by Kang Fadhil). Graphics showcase: Image Flare PBR photo textures + parallax/displacement maps, Blender truss arch &amp; translucent tents/flags, projected track decals, 7,000+ procedurally instanced foliage/rocks/pines, real-time planar mirror pond reflections, PCSS soft shadows, volumetric god rays, baked lightmap, local reflection probe + SSR, SSGI, GPU ray tracing, TAA, FSR 1.0/TAAU upscaling, LUT grading &amp; Hi-Z occlusion culling." />
           <Border Height="1" Background="#242C36" Margin="0,6" />
           <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
             <TextBlock Classes="hud" Text="W / Up" />

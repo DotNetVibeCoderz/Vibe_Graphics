@@ -3,6 +3,43 @@
 Development log for Three.Net. Newest first.
 Catatan pengembangan Three.Net. Terbaru di atas.
 
+## 2026-12-29 - 0.16.0: planar reflections & procedural instancing (ABI 39)
+
+Added two high-impact world-building and reflection capabilities and wired both into `samples/ThreeNet.Samples.MotoCross`:
+
+- **Real-time Planar Reflections** (`planar_reflection.rs`, `renderer/planar.rs`, `PlanarReflection.cs`, `Node.PlanarReflection`,
+  `Scene.AddPlanarReflector`, `RendererOptions.PlanarReflections`):
+  - Attaches a mirror / calm-water plane to any scene node (`PlanarReflection.Horizontal`, `.PlaneZ`, or custom local normal).
+  - Re-renders the scene from the exact Householder-reflected camera matrix into a dedicated HDR `Rgba16Float` target
+    (configurable `ResolutionScale` 0.25–1.0) with `FrontFace::Cw` winding inversion (`PipelineKey.invert_winding`),
+    mirror clip plane (clipping geometry behind the mirror), and its own frame/object uniform buffers so both passes run
+    in one command encoder without stalls.
+  - Bound at `@group(0) @binding(13)` (`planar_reflection_texture`, total fragment textures = 15 <= 16 WebGPU limit) with
+    plane-distance, normal-alignment, roughness and clearcoat Fresnel weighting plus normal-map ripple distortion.
+  - Unlike SSR, reflects objects outside the main camera frustum (overhead sky, tall crowns, back faces); disabled by
+    default in `RendererOptions.Mobile` due to the extra scene pass cost.
+- **Procedural Instancing** (`ProceduralInstancing.cs`, `Scene.AddProceduralInstances`, instanced shadows & prepass):
+  - Deterministic scatter engine (`ProceduralInstancer`) with `UniformRandom`, `StratifiedJitter`, Bridson `PoissonDisk`
+    (guaranteed `MinSpacing`), and FBM `Clustered` distributions; supports terrain height/normal/density callbacks, slope
+    and altitude filters, normal alignment, random yaw/tilt, non-uniform `VerticalScaleVariance`, and spatial chunk
+    partitioning (`ChunkGridX × ChunkGridZ`) for frustum culling.
+  - Upgraded GPU instancing in the Rust core: added `vs_shadow_instanced` (`shadow.wgsl` + `shadows.rs`),
+    `vs_gbuffer_instanced` (`gbuffer.wgsl` + `ssao.rs`), and exact inverse-transpose normals for non-uniformly scaled
+    instances (`material.wgsl`).
+- **Motocross showcase (`samples/ThreeNet.Samples.MotoCross`)**:
+  - Carved a calm trackside mirror pond beside the start straight (`TerrainField`, `WorldBuilder.BuildMirrorPond`) with
+    `PlanarReflection.Horizontal`, organic multi-wave water ripples, a new **Mirror pond** camera (`--camera pond`), and
+    a live **Planar Reflections (Pond)** toggle in the Graphics panel (`G`).
+  - Scattered **7,071 procedurally instanced natural copies** (`103` spatial chunks: 4,800 7-blade grass tufts, 950
+    golden meadow scrub tufts, 1,100 Poisson-spaced stones/pebbles, and 420 outer valley pines) masked cleanly away from
+    the dirt track and pond interior.
+- **ABI 39**: extended `TnRendererDesc` with `planar_reflections` and exported `TnPlanarReflectionDesc` +
+  `tn_node_{set,get,clear}_planar_reflection`; bumped `ABI_VERSION` and `ExpectedAbiVersion` to `39`.
+- **Verification**: portable Rust check passed; `129` Rust unit tests passed; full `.NET 10` build 0 errors; `ThreeNet.Tests`
+  **269 passed / 0 failed** (including GPU tests verifying off-screen planar reflection + below-plane clipping, Poisson
+  spacing, and 2,000-instance GPU chunked rendering with shadows); `ThreeAppGen.Tests` **11 passed / 0 failed**; visually
+  verified Motocross Chase + Mirror Pond Sunset/Noon renders on Intel UHD Graphics 620 (DX12).
+
 ## 2026-12-28 - 0.15.0: full game graphics pipeline & Motocross showcase
 
 Audited Three.Net against a full game-graphics feature checklist ("Istilah Grafik dalam Game"), implemented every

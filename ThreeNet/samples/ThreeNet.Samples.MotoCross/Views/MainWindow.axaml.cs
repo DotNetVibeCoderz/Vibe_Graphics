@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         Viewport.MaxFramesPerSecond = 90;
         Viewport.Frame += OnFrame;
 
-        CameraBox.ItemsSource = new[] { "Chase cam", "Cockpit", "Cinematic" };
+        CameraBox.ItemsSource = new[] { "Chase cam", "Cockpit", "Cinematic", "Mirror pond" };
         TimeBox.ItemsSource = new[] { "Morning", "Noon", "Sunset", "Night" };
         PresetBox.ItemsSource = new[] { "Mobile (FSR 1.0)", "Balanced", "High (PCSS+Rays)", "Ultra (SSGI+RT)" };
         AaBox.ItemsSource = new[] { "MSAA 4x", "FXAA", "SMAA", "TAA" };
@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         VolumetricCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
         SsgiCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
         SsrCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
+        PlanarCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
         OcclusionCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
         LutCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
         MotionBlurCheck.IsCheckedChanged += (_, _) => ApplyCustomGraphicsFromPanel();
@@ -129,6 +130,7 @@ public partial class MainWindow : Window
             VolumetricCheck.IsChecked = o.VolumetricFog;
             SsgiCheck.IsChecked = o.Ssgi;
             SsrCheck.IsChecked = o.Ssr;
+            PlanarCheck.IsChecked = o.PlanarReflections;
             OcclusionCheck.IsChecked = o.OcclusionCulling;
             LutCheck.IsChecked = o.ColorLut is not null && o.ColorLutStrength > 0.01f;
             MotionBlurCheck.IsChecked = o.MotionBlur;
@@ -188,6 +190,7 @@ public partial class MainWindow : Window
             VolumetricFog = VolumetricCheck.IsChecked == true,
             Ssgi = SsgiCheck.IsChecked == true,
             Ssr = SsrCheck.IsChecked == true,
+            PlanarReflections = PlanarCheck.IsChecked == true,
             OcclusionCulling = OcclusionCheck.IsChecked == true,
             ColorLut = useLut ? _game.WarmRaceLut : null,
             ColorLutStrength = useLut ? 0.72f : 0f,
@@ -291,7 +294,7 @@ public partial class MainWindow : Window
 
         if (pad.WasPressed(GamepadButton.Y))
         {
-            CameraBox.SelectedIndex = (CameraBox.SelectedIndex + 1) % 3;
+            CameraBox.SelectedIndex = (CameraBox.SelectedIndex + 1) % 4;
         }
 
         if (pad.WasPressed(GamepadButton.X))
@@ -399,7 +402,7 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.C:
-                CameraBox.SelectedIndex = (CameraBox.SelectedIndex + 1) % 3;
+                CameraBox.SelectedIndex = (CameraBox.SelectedIndex + 1) % 4;
                 break;
             case Key.T:
                 TimeBox.SelectedIndex = (TimeBox.SelectedIndex + 1) % 4;

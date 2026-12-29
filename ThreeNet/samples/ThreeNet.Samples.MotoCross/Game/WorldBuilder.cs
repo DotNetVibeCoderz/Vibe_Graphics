@@ -35,6 +35,15 @@ public sealed class WorldBuilder(Scene scene, TerrainField terrain)
     /// <summary>Image Flare tire-skid decal texture reused for live drift tracks.</summary>
     public Texture? SkidDecalTexture { get; private set; }
 
+    /// <summary>Calm trackside mirror pond node carrying the real-time planar reflector.</summary>
+    public Node? MirrorPondNode { get; private set; }
+
+    /// <summary>Total number of GPU-instanced procedural foliage, rock and tree copies placed.</summary>
+    public int ProceduralInstanceCount { get; private set; }
+
+    /// <summary>Number of spatial chunk draw nodes holding all procedural instances.</summary>
+    public int ProceduralChunkCount { get; private set; }
+
     public Node? SkyDome { get; private set; }
 
     public Material? SkyMaterial { get; private set; }
@@ -110,10 +119,12 @@ public sealed class WorldBuilder(Scene scene, TerrainField terrain)
         ModelLibrary models = new(_scene);
         BuildLandscape(grassMaterial);
         BuildTrackRibbon(dirtMaterial);
+        BuildMirrorPond();
         BuildWetPuddles();
         BuildTrackDecals();
         BuildTrackEdges(concreteMaterial);
         BuildScenery(models, concreteMaterial);
+        BuildProceduralNature(concreteMaterial);
         BuildStartGate(models, concreteMaterial);
         BuildPaddockArea(models, concreteMaterial);
         BuildReflectionProbe();
@@ -229,6 +240,454 @@ public sealed class WorldBuilder(Scene scene, TerrainField terrain)
         Geometry geometry = builder.Build(_scene, computeNormals: true);
         Node node = _scene.AddMesh(geometry, material, name: "track");
         node.CastShadow = false;
+    }
+
+    /// <summary>
+    /// Calm trackside mirror pond showcasing real-time Planar Reflections:
+    /// re-renders the scene from the mirrored camera so off-screen tree crowns,
+    /// clouds, the Blender start arch and pit wall reflect vividly in the water.
+    /// </summary>
+    private void BuildMirrorPond()
+    {
+        // Subtle organic calm-water ripple normal map so reflections shimmer naturally.
+        Texture rippleNormal = CreateWaterRippleNormal(_scene);
+        Material waterMat = _scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.025f, 0.055f, 0.070f, 1f), 0.32f, 0.025f) with
+        {
+            NormalMap = rippleNormal,
+            NormalScale = 0.035f,
+            UvScale = new Vector2(5f, 4f),
+            Clearcoat = 1f,
+            ClearcoatRoughness = 0.015f,
+            Reflectance = 0.95f,
+        });
+
+        // Build an elliptical XZ disc whose rim extends smoothly into the sloped pond banks.
+        const int segments = 40;
+        const int rings = 4;
+        float rx = _terrain.PondRadiusAlong * 1.18f;
+        float rz = _terrain.PondRadiusAcross * 1.18f;
+        MeshBuilder builder = new();
+        builder.Add(Vector3.Zero, Vector3.UnitY, new Vector2(0.5f, 0.5f));
+        for (int r = 1; r <= rings; r++)
+        {
+            float frac = r / (float)rings;
+            for (int s = 0; s < segments; s++)
+            {
+                float a = s * (MathF.Tau / segments);
+                float x = MathF.Cos(a) * rx * frac;
+                float z = MathF.Sin(a) * rz * frac;
+                builder.Add(
+                    new Vector3(x, 0f, z),
+                    Vector3.UnitY,
+                    new Vector2(0.5f + (MathF.Cos(a) * 0.5f * frac), 0.5f + (MathF.Sin(a) * 0.5f * frac)));
+            }
+        }
+
+        for (int s = 0; s < segments; s++)
+        {
+            uint next = (uint)((s + 1) % segments);
+            builder.Triangle(0, 1 + next, 1 + (uint)s);
+        }
+
+        for (int r = 1; r < rings; r++)
+        {
+            uint innerStart = 1 + (uint)((r - 1) * segments);
+            uint outerStart = 1 + (uint)(r * segments);
+            for (int s = 0; s < segments; s++)
+            {
+                uint next = (uint)((s + 1) % segments);
+                builder.Quad(innerStart + (uint)s, innerStart + next, outerStart + next, outerStart + (uint)s);
+            }
+        }
+
+        Geometry pondGeo = builder.Build(_scene, computeNormals: false);
+        Node pond = _scene.AddMesh(pondGeo, waterMat, name: "mirror-pond");
+        float yaw = MathF.Atan2(-_terrain.PondAxisAlong.Y, _terrain.PondAxisAlong.X);
+        pond.Position = new Vector3(_terrain.PondCenter.X, _terrain.PondWaterLevel, _terrain.PondCenter.Y);
+        pond.EulerAngles = new Vector3(0f, yaw, 0f);
+        pond.CastShadow = false;
+        pond.ReceiveShadow = true;
+        pond.PlanarReflection = PlanarReflection.Horizontal(
+            intensity: 1.08f,
+            resolutionScale: 0.65f,
+            distortion: 0.008f) with
+        {
+            ClipBias = 0.03f,
+            MaxRoughness = 0.30f,
+            PlaneTolerance = 0.30f,
+        };
+        MirrorPondNode = pond;
+    }
+
+    private static Texture CreateWaterRippleNormal(Scene scene)
+    {
+        const int sz = 128;
+        byte[] height = new byte[sz * sz * 4];
+        // Periodic multi-frequency organic ripples (no visible diagonal stripes).
+        (float Fx, float Fy, float Amp, float Phase)[] waves =
+        [
+            (2f, 1f, 0.22f, 0.3f),
+            (-1f, 3f, 0.20f, 1.7f),
+            (3f, -2f, 0.16f, 2.9f),
+            (5f, 4f, 0.11f, 0.8f),
+            (-4f, 6f, 0.09f, 4.1f),
+            (7f, -5f, 0.06f, 2.2f),
+            (-8f, -7f, 0.04f, 5.4f),
+        ];
+        for (int y = 0; y < sz; y++)
+        {
+            float v = y / (float)sz * MathF.Tau;
+            for (int x = 0; x < sz; x++)
+            {
+                float u = x / (float)sz * MathF.Tau;
+                float h = 0f;
+                for (int w = 0; w < waves.Length; w++)
+                {
+                    h += MathF.Sin((u * waves[w].Fx) + (v * waves[w].Fy) + waves[w].Phase) * waves[w].Amp;
+                }
+
+                byte b = (byte)Math.Clamp((int)((h * 0.5f + 0.5f) * 255f), 0, 255);
+                int p = ((y * sz) + x) * 4;
+                height[p] = b;
+                height[p + 1] = b;
+                height[p + 2] = b;
+                height[p + 3] = 255;
+            }
+        }
+
+        byte[] normalBytes = TextureTools.HeightToNormal(height, sz, sz, strength: 0.9f);
+        Texture tex = scene.CreateTexture(sz, sz, normalBytes, TextureFormat.Rgba8Unorm);
+        tex.SetSampler(WrapMode.Repeat, WrapMode.Repeat, linearFilter: true, mipmaps: true, anisotropy: 4);
+        return tex;
+    }
+
+    /// <summary>
+    /// Procedural Instancing showcase: scatters thousands of algorithmically varied
+    /// grass tufts, wildflowers, trackside stones and outer valley pines into spatial
+    /// frustum-culled GPU instanced chunks (only ~40 draw calls for 7,000+ copies).
+    /// </summary>
+    private void BuildProceduralNature(Material concreteMaterial)
+    {
+        const float extent = (TerrainField.WorldSize * 0.5f) - 8f;
+        Vector2 areaMin = new(-extent, -extent);
+        Vector2 areaMax = new(extent, extent);
+        Node root = _scene.CreateNode(null, "procedural-nature");
+        int totalInstances = 0;
+        int totalChunks = 0;
+
+        // 1. 4,800 clustered grass tufts blanketing the hillsides and pond shoreline (never on dirt track or inside pond).
+        Geometry grassTuftGeo = BuildGrassTuftGeometry(_scene);
+        Material grassTuftMat = _scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.18f, 0.34f, 0.09f, 1f), 0f, 0.78f) with
+        {
+            CullMode = CullMode.None,
+            Translucency = 0.65f,
+            TranslucencyColor = new Vector3(0.55f, 0.88f, 0.20f),
+            Subsurface = 0.30f,
+            SubsurfaceColor = new Vector3(0.42f, 0.76f, 0.15f),
+        });
+        IReadOnlyList<Node> grassChunks = _scene.AddProceduralInstances(
+            grassTuftGeo,
+            grassTuftMat,
+            ProceduralScatterOptions.Default with
+            {
+                Seed = 20261,
+                Count = 4800,
+                AreaMin = areaMin,
+                AreaMax = areaMax,
+                Distribution = ScatterDistribution.Clustered,
+                ClusterScale = 0.045f,
+                ClusterThreshold = 0.22f,
+                ScaleMin = 0.65f,
+                ScaleMax = 1.65f,
+                VerticalScaleVariance = 0.38f,
+                TiltMax = 0.24f,
+                AlignToNormal = 0.65f,
+                MaxSlopeAngle = 0.82f,
+                VerticalOffset = -0.04f,
+                ChunkGridX = 6,
+                ChunkGridZ = 6,
+            },
+            (x, z) =>
+            {
+                GroundSample g = _terrain.Sample(x, z);
+                float pondDist = _terrain.PondNormalizedDistance(x, z);
+                if (g.Distance < Track.HalfWidth + Track.ShoulderWidth - 0.15f || pondDist < 1.05f)
+                {
+                    return new ScatterSurface(g.Height, Vector3.UnitY, 0f);
+                }
+
+                // Lush extra density right along the pond banks and track berm edges.
+                float shoreBoost = pondDist < 1.55f ? 1f : 0.85f;
+                return new ScatterSurface(g.Height, _terrain.NormalAt(x, z), shoreBoost);
+            },
+            parent: root,
+            namePrefix: "proc-grass",
+            castShadow: false,
+            receiveShadow: true);
+        totalChunks += grassChunks.Count;
+        totalInstances += grassChunks.Sum(c => c.InstanceCount);
+
+        // 2. 950 warm golden meadow wildflower / tall dry scrub tufts for colour variation across the meadow.
+        Geometry scrubGeo = BuildGrassTuftGeometry(_scene, tall: true);
+        Material scrubMat = _scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.58f, 0.44f, 0.14f, 1f), 0f, 0.82f) with
+        {
+            CullMode = CullMode.None,
+            Translucency = 0.60f,
+            TranslucencyColor = new Vector3(0.95f, 0.72f, 0.22f),
+            Subsurface = 0.25f,
+            SubsurfaceColor = new Vector3(0.85f, 0.60f, 0.18f),
+        });
+        IReadOnlyList<Node> scrubChunks = _scene.AddProceduralInstances(
+            scrubGeo,
+            scrubMat,
+            ProceduralScatterOptions.Default with
+            {
+                Seed = 20262,
+                Count = 950,
+                AreaMin = areaMin,
+                AreaMax = areaMax,
+                Distribution = ScatterDistribution.Clustered,
+                ClusterScale = 0.055f,
+                ClusterThreshold = 0.34f,
+                ScaleMin = 0.75f,
+                ScaleMax = 1.55f,
+                VerticalScaleVariance = 0.35f,
+                TiltMax = 0.20f,
+                AlignToNormal = 0.55f,
+                MaxSlopeAngle = 0.78f,
+                VerticalOffset = -0.05f,
+                ChunkGridX = 6,
+                ChunkGridZ = 6,
+            },
+            (x, z) =>
+            {
+                GroundSample g = _terrain.Sample(x, z);
+                float pondDist = _terrain.PondNormalizedDistance(x, z);
+                if (g.Distance < Track.HalfWidth + Track.ShoulderWidth + 0.3f || pondDist < 1.04f)
+                {
+                    return new ScatterSurface(g.Height, Vector3.UnitY, 0f);
+                }
+
+                return new ScatterSurface(g.Height, _terrain.NormalAt(x, z), pondDist < 1.45f ? 1f : 0.7f);
+            },
+            parent: root,
+            namePrefix: "proc-scrub",
+            castShadow: false,
+            receiveShadow: true);
+        totalChunks += scrubChunks.Count;
+        totalInstances += scrubChunks.Sum(c => c.InstanceCount);
+
+        // 3. 1,100 Poisson-disk spaced pebbles & field stones along track shoulders and pond shore.
+        Geometry pebbleGeo = BuildFacetedRockGeometry(_scene);
+        Material pebbleMat = _scene.CreateMaterial(concreteMaterial.Options with
+        {
+            BaseColor = new Vector4(0.42f, 0.39f, 0.36f, 1f),
+            Roughness = 0.90f,
+        });
+        IReadOnlyList<Node> rockChunks = _scene.AddProceduralInstances(
+            pebbleGeo,
+            pebbleMat,
+            ProceduralScatterOptions.Default with
+            {
+                Seed = 20263,
+                Count = 1100,
+                AreaMin = areaMin,
+                AreaMax = areaMax,
+                Distribution = ScatterDistribution.PoissonDisk,
+                MinSpacing = 2.1f,
+                ScaleMin = 0.22f,
+                ScaleMax = 0.78f,
+                VerticalScaleVariance = 0.42f,
+                TiltMax = 0.45f,
+                AlignToNormal = 0.75f,
+                MaxSlopeAngle = 0.95f,
+                VerticalOffset = -0.08f,
+                ChunkGridX = 6,
+                ChunkGridZ = 6,
+            },
+            (x, z) =>
+            {
+                GroundSample g = _terrain.Sample(x, z);
+                float pondDist = _terrain.PondNormalizedDistance(x, z);
+                if (g.Distance < Track.HalfWidth + 1.8f || pondDist < 0.92f)
+                {
+                    return new ScatterSurface(g.Height, Vector3.UnitY, 0f);
+                }
+
+                // Concentrate rocks along the pond rim and track shoulders, sparser far out.
+                float density = pondDist < 1.38f
+                    ? 1f
+                    : g.Distance < Track.HalfWidth + 6.5f ? 0.65f : 0.28f;
+                return new ScatterSurface(g.Height, _terrain.NormalAt(x, z), density);
+            },
+            parent: root,
+            namePrefix: "proc-rocks",
+            castShadow: true,
+            receiveShadow: true);
+        totalChunks += rockChunks.Count;
+        totalInstances += rockChunks.Sum(c => c.InstanceCount);
+
+        // 4. 420 Poisson-disk spaced procedural pine trees across the outer valley hills (with real instanced shadows).
+        Geometry pineGeo = BuildStylizedPineGeometry(_scene);
+        Material pineMat = _scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.045f, 0.135f, 0.050f, 1f), 0f, 0.88f) with
+        {
+            Translucency = 0.38f,
+            TranslucencyColor = new Vector3(0.32f, 0.65f, 0.18f),
+            Subsurface = 0.20f,
+            SubsurfaceColor = new Vector3(0.24f, 0.52f, 0.14f),
+        });
+        IReadOnlyList<Node> pineChunks = _scene.AddProceduralInstances(
+            pineGeo,
+            pineMat,
+            ProceduralScatterOptions.Default with
+            {
+                Seed = 20264,
+                Count = 420,
+                AreaMin = areaMin,
+                AreaMax = areaMax,
+                Distribution = ScatterDistribution.PoissonDisk,
+                MinSpacing = 5.8f,
+                ScaleMin = 0.75f,
+                ScaleMax = 1.65f,
+                VerticalScaleVariance = 0.28f,
+                TiltMax = 0.06f,
+                AlignToNormal = 0.12f,
+                MaxSlopeAngle = 0.70f,
+                VerticalOffset = -0.18f,
+                ChunkGridX = 4,
+                ChunkGridZ = 4,
+            },
+            (x, z) =>
+            {
+                GroundSample g = _terrain.Sample(x, z);
+                float pondDist = _terrain.PondNormalizedDistance(x, z);
+                if (g.Distance < Track.HalfWidth + 24f || pondDist < 1.85f)
+                {
+                    return new ScatterSurface(g.Height, Vector3.UnitY, 0f);
+                }
+
+                return new ScatterSurface(g.Height, _terrain.NormalAt(x, z), 0.85f);
+            },
+            parent: root,
+            namePrefix: "proc-pines",
+            castShadow: true,
+            receiveShadow: true);
+        totalChunks += pineChunks.Count;
+        totalInstances += pineChunks.Sum(c => c.InstanceCount);
+
+        ProceduralInstanceCount = totalInstances;
+        ProceduralChunkCount = totalChunks;
+    }
+
+    /// <summary>Builds a lush 7-blade radiating arched 3D grass clump (21 triangles).</summary>
+    private static Geometry BuildGrassTuftGeometry(Scene scene, bool tall = false)
+    {
+        MeshBuilder mb = new();
+        const int blades = 7;
+        float baseH = tall ? 0.68f : 0.40f;
+        float baseW = tall ? 0.042f : 0.052f;
+        for (int b = 0; b < blades; b++)
+        {
+            float a = (b * (MathF.Tau / blades)) + (b * 0.17f);
+            Vector3 radial = new(MathF.Cos(a), 0f, MathF.Sin(a));
+            Vector3 side = new(-radial.Z, 0f, radial.X);
+            float h = baseH * (0.72f + (0.45f * ((b * 37 % 10) / 9f)));
+            float spread = (tall ? 0.16f : 0.12f) * (0.7f + (0.5f * (b % 3) / 2f));
+            Vector3 root = radial * (tall ? 0.04f : 0.06f);
+            Vector3 midPos = root + (radial * (spread * 0.45f)) + new Vector3(0f, h * 0.56f, 0f);
+            Vector3 tipPos = root + (radial * spread) + new Vector3(0f, h, 0f);
+            Vector3 bladeNormal = Vector3.Normalize(Vector3.UnitY + (radial * 0.35f));
+
+            uint v0 = mb.Add(root - (side * baseW), bladeNormal, new Vector2(0f, 0f));
+            uint v1 = mb.Add(root + (side * baseW), bladeNormal, new Vector2(1f, 0f));
+            uint v2 = mb.Add(midPos - (side * (baseW * 0.55f)), bladeNormal, new Vector2(0.15f, 0.55f));
+            uint v3 = mb.Add(midPos + (side * (baseW * 0.55f)), bladeNormal, new Vector2(0.85f, 0.55f));
+            uint tip = mb.Add(tipPos, bladeNormal, new Vector2(0.5f, 1f));
+
+            mb.Quad(v0, v1, v3, v2);
+            mb.Triangle(v2, v3, tip);
+        }
+
+        return mb.Build(scene, computeNormals: false);
+    }
+
+    /// <summary>Builds an organically deformed faceted rock for instanced trackside stones.</summary>
+    private static Geometry BuildFacetedRockGeometry(Scene scene)
+    {
+        const int rings = 4;
+        const int segs = 7;
+        MeshBuilder mb = new();
+        for (int r = 0; r <= rings; r++)
+        {
+            float v = r / (float)rings;
+            float phi = v * MathF.PI;
+            float sinPhi = MathF.Sin(phi);
+            float cosPhi = MathF.Cos(phi);
+            for (int s = 0; s <= segs; s++)
+            {
+                float u = s / (float)segs;
+                float theta = u * MathF.Tau;
+                float wobble = 0.78f + (0.28f * MathF.Sin((theta * 2f) + (phi * 3f))) + (0.14f * MathF.Cos(theta * 3f));
+                Vector3 p = new(
+                    MathF.Cos(theta) * sinPhi * wobble,
+                    ((cosPhi * 0.62f) + 0.35f) * wobble,
+                    MathF.Sin(theta) * sinPhi * wobble);
+                mb.Add(p, Vector3.Normalize(p), new Vector2(u, v));
+            }
+        }
+
+        int stride = segs + 1;
+        for (int r = 0; r < rings; r++)
+        {
+            for (int s = 0; s < segs; s++)
+            {
+                uint a = (uint)((r * stride) + s);
+                uint b = a + 1;
+                uint c = a + (uint)stride + 1;
+                uint d = a + (uint)stride;
+                mb.Quad(a, d, c, b);
+            }
+        }
+
+        return mb.Build(scene, computeNormals: true);
+    }
+
+    /// <summary>Builds a 3-tier alpine pine silhouette for efficient GPU instancing.</summary>
+    private static Geometry BuildStylizedPineGeometry(Scene scene)
+    {
+        const int sides = 7;
+        MeshBuilder mb = new();
+        (float Y0, float Y1, float R)[] tiers =
+        [
+            (1.2f, 4.4f, 1.9f),
+            (3.1f, 6.4f, 1.45f),
+            (5.0f, 8.2f, 0.95f),
+        ];
+
+        foreach ((float y0, float y1, float r) in tiers)
+        {
+            uint apex = mb.Add(new Vector3(0f, y1, 0f), Vector3.UnitY, new Vector2(0.5f, 1f));
+            uint ringStart = (uint)mb.VertexCount;
+            for (int i = 0; i < sides; i++)
+            {
+                float a = i * (MathF.Tau / sides);
+                float ca = MathF.Cos(a);
+                float sa = MathF.Sin(a);
+                mb.Add(
+                    new Vector3(ca * r, y0, sa * r),
+                    Vector3.Normalize(new Vector3(ca, 0.45f, sa)),
+                    new Vector2(i / (float)sides, 0f));
+            }
+
+            for (int i = 0; i < sides; i++)
+            {
+                uint cur = ringStart + (uint)i;
+                uint next = ringStart + (uint)((i + 1) % sides);
+                mb.Triangle(cur, next, apex);
+            }
+        }
+
+        return mb.Build(scene, computeNormals: true);
     }
 
     /// <summary>Glossy muddy rainwater puddles along the track so SSR and the
@@ -438,13 +897,16 @@ public sealed class WorldBuilder(Scene scene, TerrainField terrain)
         bool pineStyled = false;
         bool oakStyled = false;
 
+        // Keep hero Rodin trees clear of the track and mirror pond basin.
         int placed = 0;
         for (int attempt = 0; attempt < 2000 && placed < 190; attempt++)
         {
             float x = ((float)_random.NextDouble() - 0.5f) * TerrainField.WorldSize * 0.95f;
             float z = ((float)_random.NextDouble() - 0.5f) * TerrainField.WorldSize * 0.95f;
             GroundSample ground = _terrain.Sample(x, z);
-            if (ground.Distance < Track.HalfWidth + 7f || (ground.Distance > 70f && _random.NextDouble() > 0.35))
+            if (ground.Distance < Track.HalfWidth + 7f
+                || _terrain.PondNormalizedDistance(x, z) < 1.25f
+                || (ground.Distance > 70f && _random.NextDouble() > 0.35))
             {
                 continue;
             }
@@ -498,7 +960,7 @@ public sealed class WorldBuilder(Scene scene, TerrainField terrain)
             float x = ((float)_random.NextDouble() - 0.5f) * TerrainField.WorldSize * 0.9f;
             float z = ((float)_random.NextDouble() - 0.5f) * TerrainField.WorldSize * 0.9f;
             GroundSample ground = _terrain.Sample(x, z);
-            if (ground.Distance < Track.HalfWidth + 3f)
+            if (ground.Distance < Track.HalfWidth + 3f || _terrain.PondNormalizedDistance(x, z) < 1.05f)
             {
                 continue;
             }
@@ -731,16 +1193,17 @@ public sealed class WorldBuilder(Scene scene, TerrainField terrain)
             }
         }
 
-        // Concrete pit wall opposite the paddock tents — receives a CPU raytraced lightmap!
-        Vector3 wallPos = start - (right * (Track.HalfWidth + 4.8f));
+        // Concrete pit wall framed just past the mirror pond — receives a CPU raytraced lightmap
+        // AND reflects cleanly in the calm pond water!
+        Vector3 wallPos = start - (right * (Track.HalfWidth + 17.5f)) + (tangent * 2f);
         GroundSample wallGround = _terrain.Sample(wallPos.X, wallPos.Z);
         Material wallMat = _scene.CreateMaterial(concrete.Options with
         {
             BaseColor = new Vector4(0.88f, 0.87f, 0.84f, 1f),
             LightmapIntensity = 1.25f,
         });
-        Node wall = _scene.AddMesh(_scene.CreateBoxGeometry(0.6f, 1.8f, 14f), wallMat, name: "paddock-pit-wall");
-        wall.Position = new Vector3(wallPos.X, wallGround.Height + 0.9f, wallPos.Z);
+        Node wall = _scene.AddMesh(_scene.CreateBoxGeometry(0.6f, 2.2f, 14f), wallMat, name: "paddock-pit-wall");
+        wall.Position = new Vector3(wallPos.X, wallGround.Height + 1.1f, wallPos.Z);
         wall.EulerAngles = new Vector3(0f, heading, 0f);
         PaddockWallNode = wall;
         PaddockWallMaterial = wallMat;

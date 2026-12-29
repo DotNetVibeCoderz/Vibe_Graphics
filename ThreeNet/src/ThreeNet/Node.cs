@@ -194,6 +194,29 @@ public sealed class Node : IEquatable<Node>
         }
     }
 
+    /// <summary>Planar reflection mirror / calm-water plane attached to this node, if any.</summary>
+    public PlanarReflection? PlanarReflection
+    {
+        get
+        {
+            int status = NativeMethods.tn_node_get_planar_reflection(
+                Scene.Handle, Id, out NativePlanarReflectionDesc desc);
+            return status == NativeStatus.Ok ? ThreeNet.PlanarReflection.FromNative(desc) : null;
+        }
+        set
+        {
+            if (value is { } reflector)
+            {
+                NativePlanarReflectionDesc desc = reflector.ToNative();
+                NativeError.Check(NativeMethods.tn_node_set_planar_reflection(Scene.Handle, Id, in desc));
+            }
+            else
+            {
+                NativeError.Check(NativeMethods.tn_node_clear_planar_reflection(Scene.Handle, Id));
+            }
+        }
+    }
+
     /// <summary>Parent node, or null for the root.</summary>
     public Node? Parent
     {

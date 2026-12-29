@@ -6,6 +6,7 @@ pub mod deferred;
 pub mod effects;
 pub mod occlusion;
 pub mod pipeline;
+pub mod planar;
 pub mod overlay;
 mod post;
 pub mod raytrace;
@@ -29,12 +30,14 @@ use wgpu::util::DeviceExt;
 
 use crate::camera::Camera;
 use crate::error::{Error, Result};
-use crate::math::{Aabb, Frustum, Mat4, Vec2, Vec3};
+use crate::math::{Aabb, Frustum, Mat3, Mat4, Vec2, Vec3};
+use crate::planar_reflection::{PlanarReflection, reflection_matrix};
 use crate::renderer::decals::{DecalItem, Decals};
 use crate::renderer::deferred::Deferred;
 use crate::renderer::effects::{Effects, EffectsSettings};
 use crate::renderer::occlusion::OcclusionCuller;
 use crate::renderer::pipeline::{DEPTH_FORMAT, HDR_FORMAT, Layouts, PipelineCache, PipelineKey};
+use crate::renderer::planar::PlanarPass;
 use crate::renderer::post::{PostProcess, PostSettings};
 use crate::renderer::raytrace::{RayTracer, RayTracingSettings};
 use crate::renderer::resources::{DefaultTextures, MipmapGenerator, ResourceCache};
@@ -321,6 +324,8 @@ pub struct RendererConfig {
     pub upscale_sharpness: f32,
     /// Conservative hierarchical-Z occlusion culling (skips meshes hidden behind walls).
     pub occlusion_culling: bool,
+    /// Real-time planar reflections on mirror / calm-water planes (re-renders scene from mirrored camera).
+    pub planar_reflections: bool,
 }
 
 impl RendererConfig {
@@ -509,6 +514,7 @@ impl Default for RendererConfig {
             render_scale: 1.0,
             upscale_sharpness: 0.5,
             occlusion_culling: false,
+            planar_reflections: true,
         }
     }
 }
@@ -552,11 +558,25 @@ struct DrawItem {
 #[derive(Debug, Clone, Copy)]
 struct CasterItem {
     geometry: GeometryId,
+    instances: Option<crate::scene::NodeId>,
     world: Mat4,
     center: Vec3,
     radius: f32,
     /// Index into `draw_items` when the camera also draws it.
     draw_index: Option<usize>,
+}
+
+/// Active planar reflector resolved for the current frame.
+#[derive(Debug, Clone, Copy)]
+struct ActivePlanar {
+    plane_point: Vec3,
+    plane_normal: Vec3,
+    reflector: PlanarReflection,
+    refl_view: Mat4,
+    refl_vp: Mat4,
+    refl_cam_pos: Vec3,
+    width: u32,
+    height: u32,
 }
 
 /// Render targets that depend on the surface size.
@@ -603,11 +623,12 @@ pub struct Renderer {
     object_stride: u32,
     frame_bind_group: wgpu::BindGroup,
     /// Environment map, reflection probe map, shadow map generation, SSAO
-    /// generation and targets generation the frame bind group was built with.
-    frame_bind_group_key: Option<(Option<u32>, Option<u32>, u64, u64, u32)>,
+    /// generation, targets generation and planar target generation.
+    frame_bind_group_key: Option<(Option<u32>, Option<u32>, u64, u64, u32, u64)>,
     object_bind_group: wgpu::BindGroup,
     shadow_maps: ShadowMaps,
     ssao: Ssao,
+    planar: PlanarPass,
     gpu_skinning: crate::renderer::skinning::GpuSkinning,
     ssr: Ssr,
     ssgi: Ssgi,
@@ -621,6 +642,9 @@ pub struct Renderer {
     /// Active local reflection probe picked for the current frame.
     active_probe_texture: Option<TextureId>,
     active_probe_uniforms: ([f32; 4], [f32; 4], [f32; 4], [f32; 4]),
+    /// Active planar reflector (if any) and its mirrored draw list.
+    active_planar: Option<ActivePlanar>,
+    planar_draw_items: Vec<DrawItem>,
     decal_items: Vec<DecalItem>,
     /// Internal 3D render size currently allocated in `targets`.
     render_size: (u32, u32),
@@ -838,6 +862,7 @@ impl Renderer {
         let object_bind_group = create_object_bind_group(&device, &layouts, &object_buffer);
         let shadow_maps = ShadowMaps::new(&device, &layouts.object);
         let ssao = Ssao::new(&device, &queue, &layouts.object);
+        let planar = PlanarPass::new(&device, &layouts, object_stride);
         let ssr = Ssr::new(&device);
         let ssgi = Ssgi::new(&device);
         let volumetric = VolumetricFog::new(&device, &layouts.frame);
@@ -870,6 +895,7 @@ impl Renderer {
             // the targets do not exist yet here.
             &defaults.white_linear,
             &defaults.black_cube,
+            &defaults.black_srgb,
         );
 
         let render_size = config.render_dimensions();
@@ -916,6 +942,7 @@ impl Renderer {
             object_bind_group,
             shadow_maps,
             ssao,
+            planar,
             gpu_skinning,
             ssr,
             ssgi,
@@ -928,6 +955,8 @@ impl Renderer {
             deferred,
             active_probe_texture: None,
             active_probe_uniforms: ([0.0; 4], [0.0; 4], [0.0; 4], [1.0, 0.0, 0.0, 0.0]),
+            active_planar: None,
+            planar_draw_items: Vec::new(),
             decal_items: Vec::new(),
             render_size,
             readback: None,
@@ -1858,6 +1887,20 @@ impl Renderer {
         self.collect_decals(scene, camera_layers);
         self.collect_reflection_probe(scene, camera_position, camera_layers);
         self.collect_draw_items(scene, &frustum, &unjittered_vp, camera_position, camera_layers);
+        if self.config.planar_reflections && !debug && self.render_target.is_none() {
+            self.collect_planar_reflection(
+                scene,
+                &view,
+                &unjittered_projection,
+                camera_position,
+                camera_layers,
+                render_w,
+                render_h,
+            );
+        } else {
+            self.active_planar = None;
+            self.planar_draw_items.clear();
+        }
         let shadow_settings = self.config.shadow_settings();
         let ssao_settings = self.config.ssao_settings();
         let ssr_settings = self.config.ssr_settings();
@@ -1948,6 +1991,7 @@ impl Renderer {
                 .filter(|item| !item.transparent)
                 .map(|item| GBufferItem {
                     geometry: item.geometry,
+                    instances: item.instances,
                     object_offset: item.object_offset,
                 })
                 .collect();
@@ -1964,6 +2008,21 @@ impl Renderer {
             );
         }
         self.stats.shadow_draw_calls = shadow_draw_calls;
+
+        // --------------------------------------------- planar reflection pass
+        let planar_draws = if let Some(active) = self.active_planar {
+            self.render_planar_reflection(
+                scene,
+                &mut encoder,
+                active,
+                &unjittered_projection,
+                camera.near(),
+                camera.far(),
+                &lights,
+            )
+        } else {
+            0
+        };
 
         // ------------------------------------------------------- scene pass
         // A debug view shows surface channels, so the sky would only be noise
@@ -2031,6 +2090,7 @@ impl Renderer {
                     DrawFilter::DeferredOpaque,
                     self.config.wireframe,
                     self.frame_features,
+                    false,
                 )
             };
 
@@ -2103,6 +2163,7 @@ impl Renderer {
                 DrawFilter::DeferredForward,
                 self.config.wireframe,
                 self.frame_features,
+                false,
             );
             counts.0 += late.0;
             counts.1 += late.1;
@@ -2190,6 +2251,7 @@ impl Renderer {
                 if needs_scene_color { DrawFilter::ForwardOpaque } else { DrawFilter::All },
                 self.config.wireframe,
                 self.frame_features,
+                false,
             );
             drop(pass);
 
@@ -2242,6 +2304,7 @@ impl Renderer {
                     DrawFilter::ForwardBlended,
                     self.config.wireframe,
                     self.frame_features,
+                    false,
                 );
                 (opaque.0 + blended.0, opaque.1 + blended.1)
             }
@@ -2268,7 +2331,7 @@ impl Renderer {
             0
         };
 
-        self.stats.draw_calls = draw_calls + decal_draws;
+        self.stats.draw_calls = draw_calls + decal_draws + planar_draws;
         self.stats.triangles = triangles;
         self.stats.lights = lights.len() as u32;
 
@@ -2725,6 +2788,7 @@ impl Renderer {
                 self.caster_bounds = self.caster_bounds.union(&bounds);
                 self.caster_items.push(CasterItem {
                     geometry: binding.geometry,
+                    instances: (!node.instances.is_empty()).then_some(id),
                     world,
                     center: bounds.center(),
                     radius: bounds.radius(),
@@ -2847,10 +2911,378 @@ impl Renderer {
         self.stats.culled_nodes = culled;
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn collect_planar_reflection(
+        &mut self,
+        scene: &Scene,
+        view: &Mat4,
+        projection: &Mat4,
+        camera_position: Vec3,
+        camera_layers: u32,
+        render_w: u32,
+        render_h: u32,
+    ) {
+        self.active_planar = None;
+        self.planar_draw_items.clear();
+
+        let mut best: Option<(f32, NodeId, Vec3, Vec3, PlanarReflection)> = None;
+        for (id, node) in scene.nodes() {
+            let Some(reflector) = node.planar_reflection else { continue };
+            if !reflector.enabled
+                || reflector.intensity <= 0.001
+                || node.layers & camera_layers == 0
+                || !scene.is_visible_in_hierarchy(id)
+            {
+                continue;
+            }
+            let world = node.world_matrix();
+            let point = world.w_axis.truncate();
+            let normal_mat = Mat3::from_mat4(world).inverse().transpose();
+            let normal = normal_mat
+                .mul_vec3(reflector.normal.normalize_or(Vec3::Y))
+                .normalize_or(Vec3::Y);
+            // Only activate when the main camera sits on the reflective front side.
+            if (camera_position - point).dot(normal) <= 0.01 {
+                continue;
+            }
+            let dist_sq = (point - camera_position).length_squared();
+            if best.is_none_or(|(d, ..)| dist_sq < d) {
+                best = Some((dist_sq, id, point, normal, reflector));
+            }
+        }
+
+        let Some((_, node_id, plane_point, plane_normal, reflector)) = best else {
+            return;
+        };
+
+        let refl_mat = reflection_matrix(plane_point, plane_normal);
+        let refl_view = *view * refl_mat;
+        let refl_vp = *projection * refl_view;
+        let refl_cam_pos = refl_mat.transform_point3(camera_position);
+        let refl_frustum = Frustum::from_view_projection(&refl_vp);
+        let scale = reflector.resolution_scale.clamp(0.25, 1.0);
+        let width = ((render_w as f32 * scale).round() as u32).max(16);
+        let height = ((render_h as f32 * scale).round() as u32).max(16);
+        self.planar.ensure_targets(&self.device, width, height);
+
+        // Gather visible meshes from the mirrored viewpoint (including off-screen
+        // geometry above/behind the main frustum), skipping the reflector itself
+        // and any mesh completely behind the mirror plane.
+        for (id, node) in scene.nodes() {
+            if id == node_id {
+                continue;
+            }
+            let Some(mut binding) = node.mesh else { continue };
+            if node.layers & camera_layers == 0 || !scene.is_visible_in_hierarchy(id) {
+                continue;
+            }
+            if !node.lod.is_empty() {
+                let distance = (node.world_matrix().w_axis.truncate() - refl_cam_pos).length();
+                match node.lod_geometry(distance) {
+                    Some(geometry) => binding.geometry = geometry,
+                    None => continue,
+                }
+            }
+            let Some(geometry) = scene.geometry(binding.geometry) else { continue };
+            let Some(material) = scene.material(binding.material) else { continue };
+            if geometry.vertices.is_empty() {
+                continue;
+            }
+            let world = node.world_matrix();
+            let bounds = if node.instances.is_empty() {
+                geometry.bounds.transformed(&world)
+            } else {
+                let mut union = Aabb::EMPTY;
+                for instance in &node.instances {
+                    union = union.union(&geometry.bounds.transformed(&(world * *instance)));
+                }
+                union
+            };
+            if !bounds.is_empty() {
+                // Skip meshes wholly behind the reflective plane.
+                let signed_dist = (bounds.center() - plane_point).dot(plane_normal);
+                if signed_dist + bounds.radius() < -reflector.clip_bias.abs() - 0.05 {
+                    continue;
+                }
+                if self.config.frustum_culling
+                    && !refl_frustum.intersects_sphere(bounds.center(), bounds.radius())
+                {
+                    continue;
+                }
+            }
+            self.planar_draw_items.push(DrawItem {
+                geometry: binding.geometry,
+                material: binding.material,
+                instances: (!node.instances.is_empty()).then_some(id),
+                world,
+                depth: (bounds.center() - refl_cam_pos).length_squared(),
+                transparent: material.is_transparent(),
+                render_order: material.render_order,
+                receive_shadow: binding.receive_shadow,
+                object_offset: 0,
+                center: bounds.center(),
+                radius: if bounds.is_empty() { f32::INFINITY } else { bounds.radius() },
+            });
+        }
+
+        self.planar_draw_items.sort_by(|a, b| {
+            a.transparent
+                .cmp(&b.transparent)
+                .then(a.render_order.cmp(&b.render_order))
+                .then_with(|| {
+                    if a.transparent {
+                        b.depth.total_cmp(&a.depth)
+                    } else {
+                        a.depth.total_cmp(&b.depth)
+                    }
+                })
+        });
+
+        self.active_planar = Some(ActivePlanar {
+            plane_point,
+            plane_normal,
+            reflector,
+            refl_view,
+            refl_vp,
+            refl_cam_pos,
+            width,
+            height,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_planar_reflection(
+        &mut self,
+        scene: &Scene,
+        encoder: &mut wgpu::CommandEncoder,
+        active: ActivePlanar,
+        projection: &Mat4,
+        near: f32,
+        far: f32,
+        lights: &[LightUniform],
+    ) -> u32 {
+        let has_environment = match scene
+            .environment
+            .environment_map
+            .and_then(|id| scene.texture(id))
+        {
+            Some(texture) if texture.is_cube() => 2.0,
+            Some(_) => 1.0,
+            None => 0.0,
+        };
+
+        // Append the reflector clip plane so geometry below/behind the mirror never
+        // leaks into the reflection image.
+        let mut clip_planes = Vec::with_capacity(4);
+        for plane in &self.config.clip_planes[..self.config.clip_plane_count.min(3)] {
+            clip_planes.push(*plane);
+        }
+        let d = -(active.plane_normal.dot(active.plane_point) - active.reflector.clip_bias);
+        clip_planes.push([
+            active.plane_normal.x,
+            active.plane_normal.y,
+            active.plane_normal.z,
+            d,
+        ]);
+
+        let planar_frame = FrameUniform::new(
+            active.refl_view,
+            *projection,
+            active.refl_cam_pos,
+            self.config.exposure,
+            &scene.environment,
+            lights.len() as u32,
+            has_environment,
+            near,
+            far,
+            self.start.elapsed().as_secs_f32(),
+            [active.width as f32, active.height as f32, 0.0, 0.0],
+            0,
+            {
+                let sun = scene.environment.sun_direction.normalize_or(Vec3::Y);
+                [sun.x, sun.y, sun.z, scene.environment.sky as u32 as f32]
+            },
+            [
+                scene.environment.sky_intensity,
+                scene.environment.sky_haze,
+                scene.environment.sky_clouds,
+                scene.environment.sky_rotation,
+            ],
+            &clip_planes,
+            self.active_probe_uniforms,
+            (Mat4::IDENTITY.to_cols_array_2d(), [0.0; 4], [0.0; 4]),
+        );
+        self.planar.write_frame(&self.queue, &planar_frame);
+        let planar_features = planar_frame.features(self.config.shadows);
+
+        // Upload reflected object uniforms into the planar pass's own dynamic buffer.
+        let uniforms: Vec<ObjectUniform> = self
+            .planar_draw_items
+            .iter()
+            .map(|item| {
+                let obj_lights = ObjectLights::select(&self.frame_lights, item.center, item.radius);
+                ObjectUniform::with_lights(&item.world, item.receive_shadow, obj_lights)
+            })
+            .collect();
+        let offsets = self
+            .planar
+            .upload_objects(&self.device, &self.queue, &self.layouts, &uniforms);
+        for (item, offset) in self.planar_draw_items.iter_mut().zip(offsets) {
+            item.object_offset = offset;
+        }
+
+        let is_cube = scene
+            .environment
+            .environment_map
+            .and_then(|id| scene.texture(id))
+            .is_some_and(|texture| texture.is_cube());
+        let bound = scene
+            .environment
+            .environment_map
+            .and_then(|id| self.resources.texture(id))
+            .map(|t| &t.view);
+        let environment_view = if is_cube {
+            &self.defaults.black_srgb
+        } else {
+            bound.unwrap_or(&self.defaults.black_srgb)
+        };
+        let environment_cube = if is_cube {
+            bound.unwrap_or(&self.defaults.black_cube)
+        } else {
+            &self.defaults.black_cube
+        };
+        let probe_cube = self
+            .active_probe_texture
+            .and_then(|id| self.resources.texture(id))
+            .map(|t| &t.view)
+            .unwrap_or(&self.defaults.black_cube);
+        let environment_sampler = scene
+            .environment
+            .environment_map
+            .and_then(|id| self.resources.texture(id))
+            .map(|t| &t.sampler)
+            .unwrap_or(&self.defaults.sampler);
+
+        let bg_key = (
+            scene.environment.environment_map,
+            self.active_probe_texture,
+            self.shadow_maps.generation(),
+            self.targets_generation,
+        );
+        self.planar.ensure_frame_bind_group(
+            &self.device,
+            &self.layouts,
+            bg_key,
+            &self.lights_buffer,
+            environment_view,
+            environment_sampler,
+            &self.shadow_maps,
+            &self.defaults.white_linear,
+            self.ssao.linear_sampler(),
+            environment_cube,
+            &self.defaults.black_srgb,
+            probe_cube,
+        );
+        let Some((color_view, depth_view)) = self.planar.targets() else {
+            return 0;
+        };
+        let color_view = color_view.clone();
+        let depth_view = depth_view.clone();
+        let Some(frame_bg) = self.planar.frame_bind_group() else {
+            return 0;
+        };
+
+        let background = scene.environment.background;
+        let clear = wgpu::Color {
+            r: background[0] as f64,
+            g: background[1] as f64,
+            b: background[2] as f64,
+            a: background[3] as f64,
+        };
+        let draw_sky = scene.environment.sky != crate::scene::SkyMode::Color;
+
+        if draw_sky {
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("threenet.pass.planar_sky_clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.sky.draw(
+                &self.device,
+                encoder,
+                &color_view,
+                None,
+                &depth_view,
+                frame_bg,
+                1,
+            );
+        }
+
+        let load = if draw_sky { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
+        let depth_load = if draw_sky { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("threenet.pass.planar_reflection"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: depth_load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, frame_bg, &[]);
+        let (draws, _) = draw_scene_items(
+            &mut pass,
+            &self.device,
+            &mut self.pipelines,
+            &self.resources,
+            self.planar.object_bind_group(),
+            scene,
+            &self.planar_draw_items,
+            1,
+            DrawFilter::All,
+            self.config.wireframe,
+            planar_features,
+            true,
+        );
+        draws
+    }
+
     fn upload_resources(&mut self, scene: &Scene, encoder: &mut wgpu::CommandEncoder) {
         // Textures first: materials bind their views.
         let mut used_textures: Vec<u32> = Vec::new();
-        for item in &self.draw_items {
+        for item in self.draw_items.iter().chain(self.planar_draw_items.iter()) {
             if let Some(material) = scene.material(item.material) {
                 for slot in [
                     material.textures.base_color,
@@ -2905,9 +3337,16 @@ impl Renderer {
             }
         }
 
-        // Instance buffers, for the nodes whose draw items asked for one.
-        let instanced: Vec<crate::scene::NodeId> =
-            self.draw_items.iter().filter_map(|item| item.instances).collect();
+        // Instance buffers, for the nodes whose draw items, shadow casters or planar items asked for one.
+        let mut instanced: Vec<crate::scene::NodeId> = self
+            .draw_items
+            .iter()
+            .chain(self.planar_draw_items.iter())
+            .filter_map(|item| item.instances)
+            .chain(self.caster_items.iter().filter_map(|c| c.instances))
+            .collect();
+        instanced.sort_unstable();
+        instanced.dedup();
         for id in instanced {
             if let Some(node) = scene.node(id) {
                 self.resources.ensure_instances(
@@ -2929,6 +3368,7 @@ impl Renderer {
         let items: Vec<(GeometryId, MaterialId)> = self
             .draw_items
             .iter()
+            .chain(self.planar_draw_items.iter())
             .map(|item| (item.geometry, item.material))
             .collect();
         for (geometry_id, material_id) in items {
@@ -2949,13 +3389,14 @@ impl Renderer {
         }
 
         // Rebuild the frame bind group when the environment map, the local
-        // reflection probe, the shadow maps, the SSAO targets or targets change.
+        // reflection probe, the shadow maps, the SSAO targets, planar target or targets change.
         let key = (
             scene.environment.environment_map,
             self.active_probe_texture,
             self.shadow_maps.generation(),
             self.ssao.generation(),
             self.targets_generation,
+            self.planar.generation(),
         );
         if self.frame_bind_group_key != Some(key) {
             // One environment map, bound to whichever of the two slots suits
@@ -2993,6 +3434,10 @@ impl Renderer {
                 .and_then(|id| self.resources.texture(id))
                 .map(|t| &t.sampler)
                 .unwrap_or(&self.defaults.sampler);
+            let planar_view = self
+                .planar
+                .color_view()
+                .unwrap_or(&self.defaults.black_srgb);
             self.frame_bind_group = create_frame_bind_group(
                 &self.device,
                 &self.layouts,
@@ -3006,6 +3451,7 @@ impl Renderer {
                 environment_cube,
                 &self.targets.scene_color_view,
                 probe_cube,
+                planar_view,
             );
             self.frame_bind_group_key = Some(key);
         }
@@ -3033,6 +3479,27 @@ impl Renderer {
             Some(texture) if texture.is_cube() => 2.0,
             Some(_) => 1.0,
             None => 0.0,
+        };
+        let planar_uniforms = match self.active_planar {
+            Some(active) => {
+                let d = -active.plane_normal.dot(active.plane_point);
+                (
+                    active.refl_vp.to_cols_array_2d(),
+                    [
+                        active.plane_normal.x,
+                        active.plane_normal.y,
+                        active.plane_normal.z,
+                        d,
+                    ],
+                    [
+                        active.reflector.intensity.clamp(0.0, 2.0),
+                        active.reflector.distortion.clamp(0.0, 0.25),
+                        active.reflector.max_roughness.clamp(0.02, 1.0),
+                        active.reflector.plane_tolerance.clamp(0.01, 20.0),
+                    ],
+                )
+            }
+            None => (Mat4::IDENTITY.to_cols_array_2d(), [0.0; 4], [0.0; 4]),
         };
         let frame = FrameUniform::new(
             *view,
@@ -3068,6 +3535,7 @@ impl Renderer {
             ],
             &self.config.clip_planes[..self.config.clip_plane_count.min(4)],
             self.active_probe_uniforms,
+            planar_uniforms,
         );
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
@@ -3132,6 +3600,7 @@ impl Renderer {
             };
             self.shadow_casters.push(ShadowCaster {
                 geometry: caster.geometry,
+                instances: caster.instances,
                 object_offset,
                 center: caster.center,
                 radius: caster.radius,
@@ -3192,6 +3661,7 @@ fn draw_scene_items(
     filter: DrawFilter,
     force_wireframe: bool,
     frame_features: u32,
+    invert_winding: bool,
 ) -> (u32, u32) {
     let mut draw_calls = 0u32;
     let mut triangles = 0u32;
@@ -3224,6 +3694,7 @@ fn draw_scene_items(
         let mut key = PipelineKey::for_material(material, mesh.topology, samples, HDR_FORMAT, custom);
         key.wireframe |= force_wireframe;
         key.instanced = instances.is_some();
+        key.invert_winding = invert_winding;
         key.features |= frame_features;
         if filter == DrawFilter::DeferredOpaque {
             key = key.gbuffer();
@@ -3371,6 +3842,7 @@ fn create_frame_bind_group(
     environment_cube: &wgpu::TextureView,
     scene_color: &wgpu::TextureView,
     reflection_probe_cube: &wgpu::TextureView,
+    planar_reflection: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("threenet.bind_group.frame"),
@@ -3427,6 +3899,10 @@ fn create_frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 12,
                 resource: wgpu::BindingResource::Sampler(shadow_maps.depth_sampler()),
+            },
+            wgpu::BindGroupEntry {
+                binding: 13,
+                resource: wgpu::BindingResource::TextureView(planar_reflection),
             },
         ],
     })

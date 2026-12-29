@@ -140,6 +140,8 @@ impl Layouts {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                     count: None,
                 },
+                // Planar reflection HDR color texture, bound to 1x1 black when unused.
+                texture(13),
             ],
         });
 
@@ -305,6 +307,8 @@ pub struct PipelineKey {
     /// Draws many copies from one instance buffer. A different vertex buffer
     /// layout and a different entry point, so it needs its own pipeline.
     pub instanced: bool,
+    /// Flips triangle front-face winding from CCW to CW (used for mirrored planar reflection views).
+    pub invert_winding: bool,
     /// Shader features this pipeline keeps (`features::*`). The material bits
     /// come from `for_material`; the frame bits are added per frame.
     pub features: u32,
@@ -350,6 +354,7 @@ impl PipelineKey {
             shader: shader_id,
             shader_version: shader.map_or(0, CustomShader::version),
             instanced: false,
+            invert_winding: false,
             features: if extended { features::EXTENDED } else { 0 }
                 | if material.alpha_mode == crate::material::AlphaMode::Mask { features::MASK } else { 0 },
         }
@@ -529,7 +534,11 @@ impl PipelineCache {
                 primitive: wgpu::PrimitiveState {
                     topology: key.topology.to_wgpu(),
                     strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
+                    front_face: if key.invert_winding {
+                        wgpu::FrontFace::Cw
+                    } else {
+                        wgpu::FrontFace::Ccw
+                    },
                     // Culling only applies to triangles.
                     cull_mode: if key.topology == Topology::TriangleList {
                         key.cull.to_wgpu()

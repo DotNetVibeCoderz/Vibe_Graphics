@@ -152,6 +152,40 @@ public sealed class Scene : IDisposable
     }
 
     /// <summary>
+    /// Creates a node carrying a real-time <see cref="PlanarReflection"/> plane
+    /// (mirror or calm water). You can also attach <see cref="Node.PlanarReflection"/>
+    /// directly onto any mirror or water mesh node.
+    /// </summary>
+    public Node AddPlanarReflector(
+        PlanarReflection reflector,
+        Vector3 position = default,
+        Node? parent = null,
+        string? name = null)
+    {
+        Node node = CreateNode(parent, name ?? "planar_reflector");
+        node.PlanarReflection = reflector;
+        node.Position = position;
+        return node;
+    }
+
+    /// <summary>
+    /// Procedurally scatters thousands of varied copies of <paramref name="geometry"/>
+    /// across an area (optionally partitioned into spatial chunks for frustum culling).
+    /// </summary>
+    public IReadOnlyList<Node> AddProceduralInstances(
+        Geometry geometry,
+        Material material,
+        ProceduralScatterOptions options,
+        Func<float, float, ScatterSurface>? surface = null,
+        Node? parent = null,
+        string namePrefix = "scatter",
+        bool castShadow = true,
+        bool receiveShadow = true,
+        IReadOnlyList<(Geometry? Geometry, float Distance)>? lods = null) =>
+        ProceduralInstancer.PopulateChunked(
+            this, geometry, material, options, surface, parent, namePrefix, castShadow, receiveShadow, lods);
+
+    /// <summary>
     /// Bakes direct shadows, ambient occlusion and multi-bounce diffuse global
     /// illumination for <paramref name="targetNode"/>'s mesh into a lightmap
     /// <see cref="Texture"/> that can be assigned to <see cref="MaterialOptions.LightmapMap"/>.

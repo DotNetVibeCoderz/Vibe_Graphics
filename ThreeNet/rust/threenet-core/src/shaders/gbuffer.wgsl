@@ -36,6 +36,13 @@ struct GBufferVertex {
     @location(2) world_position: vec3<f32>,
 };
 
+struct InstanceInput {
+    @location(4) model_0: vec4<f32>,
+    @location(5) model_1: vec4<f32>,
+    @location(6) model_2: vec4<f32>,
+    @location(7) model_3: vec4<f32>,
+};
+
 @vertex
 fn vs_gbuffer(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> GBufferVertex {
     var out: GBufferVertex;
@@ -46,6 +53,40 @@ fn vs_gbuffer(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) 
         object.normal_matrix[0].xyz,
         object.normal_matrix[1].xyz,
         object.normal_matrix[2].xyz,
+    );
+    out.view_normal = (frame.view * vec4<f32>(normal_matrix * normal, 0.0)).xyz;
+    out.view_depth = -view_position.z;
+    out.world_position = world.xyz;
+    return out;
+}
+
+@vertex
+fn vs_gbuffer_instanced(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    instance: InstanceInput,
+) -> GBufferVertex {
+    let instance_model = mat4x4<f32>(
+        instance.model_0,
+        instance.model_1,
+        instance.model_2,
+        instance.model_3,
+    );
+    var out: GBufferVertex;
+    let world = (object.model * instance_model) * vec4<f32>(position, 1.0);
+    let view_position = frame.view * world;
+    out.clip_position = frame.projection * view_position;
+    let ic0 = instance_model[0].xyz;
+    let ic1 = instance_model[1].xyz;
+    let ic2 = instance_model[2].xyz;
+    let normal_matrix = mat3x3<f32>(
+        object.normal_matrix[0].xyz,
+        object.normal_matrix[1].xyz,
+        object.normal_matrix[2].xyz,
+    ) * mat3x3<f32>(
+        ic0 / max(dot(ic0, ic0), 1.0e-8),
+        ic1 / max(dot(ic1, ic1), 1.0e-8),
+        ic2 / max(dot(ic2, ic2), 1.0e-8),
     );
     out.view_normal = (frame.view * vec4<f32>(normal_matrix * normal, 0.0)).xyz;
     out.view_depth = -view_position.z;

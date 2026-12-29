@@ -8,6 +8,7 @@ use crate::geometry::Geometry;
 use crate::light::Light;
 use crate::material::Material;
 use crate::math::{Aabb, Mat4, Transform, Vec3};
+use crate::planar_reflection::PlanarReflection;
 use crate::reflection_probe::ReflectionProbe;
 use crate::shader::CustomShader;
 use crate::texture::Texture;
@@ -138,6 +139,8 @@ pub struct Node {
     pub decal: Option<Decal>,
     /// Optional local reflection probe attached to this node.
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Optional planar reflection surface (mirror / calm water) attached to this node.
+    pub planar_reflection: Option<PlanarReflection>,
     /// Blend shape weights for the mesh on this node, one per morph target.
     ///
     /// Deformation happens on the CPU and writes into the geometry, so two nodes
@@ -201,6 +204,7 @@ impl Default for Node {
             camera: None,
             decal: None,
             reflection_probe: None,
+            planar_reflection: None,
             morph_weights: Vec::new(),
             parent: None,
             children: Vec::new(),
@@ -446,6 +450,7 @@ impl Scene {
                 camera: node.camera,
                 decal: node.decal,
                 reflection_probe: node.reflection_probe,
+                planar_reflection: node.planar_reflection,
                 // A clone starts from the same expression as the original.
                 morph_weights: node.morph_weights.clone(),
                 lod: node.lod.clone(),

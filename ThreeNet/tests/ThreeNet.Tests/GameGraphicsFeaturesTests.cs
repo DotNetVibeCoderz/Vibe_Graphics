@@ -1018,6 +1018,7 @@ public class GameGraphicsFeaturesTests
         Assert.True(mobile.Fxaa);
         Assert.False(mobile.Ssr);
         Assert.False(mobile.ShadowPcss);
+        Assert.False(mobile.PlanarReflections);
         Assert.Equal(RayTracingMode.Off, mobile.RayTracing);
         Assert.Equal(UpscalingMode.Fsr1, mobile.Upscaling);
         Assert.True(mobile.RenderScale < 1f);
@@ -1026,6 +1027,222 @@ public class GameGraphicsFeaturesTests
         Assert.True(ultra.ShadowPcss);
         Assert.True(ultra.Ssgi);
         Assert.True(ultra.VolumetricFog);
+        Assert.True(ultra.PlanarReflections);
         Assert.Equal(RayTracingMode.Hybrid, ultra.RayTracing);
+    }
+
+    // ----------------------------------------- 18. Planar Reflections
+
+    [Fact]
+    public void PlanarReflectionReflectsOffScreenObjectsAndClipsBelowPlane()
+    {
+        const int Size = 96;
+        using Renderer? renderer = TryCreateOffscreen(RendererOptions.Default with
+        {
+            Width = Size,
+            Height = Size,
+            MsaaSamples = 1,
+            ToneMapping = ToneMapping.None,
+            PlanarReflections = true,
+            Ssr = false,
+        });
+        if (renderer is null)
+        {
+            return;
+        }
+
+        using Scene scene = new()
+        {
+            Environment = SceneEnvironment.Default with
+            {
+                Background = new Vector4(0f, 0f, 0f, 1f),
+                AmbientIntensity = 0f,
+                Sky = SkyMode.Color,
+            },
+        };
+
+        // Horizontal mirror plane at y = 0 facing +Y (PlaneGeometry faces +Z so rotate -90 deg X).
+        Node mirror = scene.AddMesh(
+            scene.CreatePlaneGeometry(20f, 20f),
+            scene.CreateMaterial(MaterialOptions.Pbr(Colors.White, metallic: 1f, roughness: 0.02f)),
+            name: "mirror");
+        mirror.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI * 0.5f);
+        mirror.PlanarReflection = PlanarReflection.PlaneZ(intensity: 1f, resolutionScale: 1f, distortion: 0f);
+
+        // Verify getter/setter round-trip across the C ABI.
+        Assert.NotNull(mirror.PlanarReflection);
+        Assert.Equal(1f, mirror.PlanarReflection!.Value.ResolutionScale, 3);
+
+        // Bright green emissive ceiling ABOVE the main camera's frustum (completely off-screen!).
+        // SSR can never see this; planar reflection re-renders from the mirrored camera and catches it.
+        Node overhead = scene.AddMesh(
+            scene.CreateBoxGeometry(24f, 0.5f, 24f),
+            scene.CreateMaterial(MaterialOptions.Basic(new Vector4(0.1f, 1f, 0.1f, 1f)) with
+            {
+                Emissive = new Vector3(0f, 1.5f, 0f),
+            }),
+            name: "overhead-green");
+        overhead.Position = new Vector3(0f, 6f, 0f);
+
+        // Bright red box UNDER the mirror plane (y = -2): must be clipped out by the planar clip plane!
+        Node underMirror = scene.AddMesh(
+            scene.CreateBoxGeometry(10f, 1f, 10f),
+            scene.CreateMaterial(MaterialOptions.Basic(Colors.Red) with
+            {
+                Emissive = new Vector3(3f, 0f, 0f),
+            }),
+            name: "under-red");
+        underMirror.Position = new Vector3(0f, -2f, 0f);
+
+        // Camera looks steeply down at the mirror so the green ceiling at y = +6 is completely off-screen.
+        Node camera = scene.AddCamera(Camera.Perspective(40f.ToRadians()), new Vector3(0f, 2.2f, 4.5f));
+        camera.LookAt(new Vector3(0f, 0f, 0f));
+
+        renderer.Render(scene, camera);
+        var centerOn = Pixel(renderer.ReadPixels(), Size, Size / 2, Size / 2);
+
+        renderer.Options = renderer.Options with { PlanarReflections = false };
+        renderer.Render(scene, camera);
+        var centerOff = Pixel(renderer.ReadPixels(), Size, Size / 2, Size / 2);
+
+        Assert.True(
+            centerOn.G > 110 && centerOn.G > centerOn.R + 70,
+            $"planar reflection should reflect off-screen green ceiling and clip red box below: on={centerOn}, off={centerOff}");
+        Assert.True(
+            centerOff.G < 20,
+            $"mirror should be dark without planar reflections or environment: off={centerOff}");
+
+        // Clear round-trip check.
+        mirror.PlanarReflection = null;
+        Assert.Null(mirror.PlanarReflection);
+    }
+
+    // ----------------------------------------- 19. Procedural Instancing
+
+    [Fact]
+    public void ProceduralInstancerScattersThousandsWithPoissonClusterAndGpuChunks()
+    {
+        // 1. Poisson-disk spacing & deterministic reproducibility + terrain mask exclusion.
+        var poissonOpts = ProceduralScatterOptions.Default with
+        {
+            Seed = 42,
+            Count = 250,
+            AreaMin = new Vector2(-20f, -20f),
+            AreaMax = new Vector2(20f, 20f),
+            Distribution = ScatterDistribution.PoissonDisk,
+            MinSpacing = 1.6f,
+            ScaleMin = 0.7f,
+            ScaleMax = 1.5f,
+            VerticalScaleVariance = 0.3f,
+            TiltMax = 0.2f,
+            AlignToNormal = 0.6f,
+            MaxSlopeAngle = 0.7f,
+        };
+
+        // Exclude a central road band |x| < 3.
+        static ScatterSurface Terrain(float x, float z) => new(
+            Height: MathF.Sin(x * 0.1f) * 1.2f,
+            Normal: Vector3.Normalize(new Vector3(-0.12f * MathF.Cos(x * 0.1f), 1f, 0f)),
+            Density: MathF.Abs(x) < 3f ? 0f : 1f);
+
+        Matrix4x4[] a = ProceduralInstancer.Generate(poissonOpts, Terrain);
+        Matrix4x4[] b = ProceduralInstancer.Generate(poissonOpts, Terrain);
+        Assert.True(a.Length >= 100, $"expected >= 100 Poisson points, got {a.Length}");
+        Assert.Equal(a.Length, b.Length);
+        Assert.Equal(a[0], b[0]); // deterministic seed
+
+        // Verify strict minimum spacing and road exclusion + varied non-uniform scales.
+        float minScale = float.MaxValue;
+        float maxScale = 0f;
+        for (int i = 0; i < a.Length; i++)
+        {
+            Vector3 pi = a[i].Translation;
+            Assert.True(MathF.Abs(pi.X) >= 3f, $"instance spawned inside excluded road: x={pi.X}");
+            float sx = new Vector3(a[i].M11, a[i].M12, a[i].M13).Length();
+            minScale = MathF.Min(minScale, sx);
+            maxScale = MathF.Max(maxScale, sx);
+            for (int j = i + 1; j < a.Length; j++)
+            {
+                Vector3 pj = a[j].Translation;
+                float dist = Vector2.Distance(new Vector2(pi.X, pi.Z), new Vector2(pj.X, pj.Z));
+                Assert.True(dist >= 1.59f, $"Poisson spacing violated: {dist} < 1.6");
+            }
+        }
+
+        Assert.True(maxScale - minScale > 0.3f, $"expected scale variation, got {minScale}..{maxScale}");
+
+        // 2. Render 2,000 procedurally clustered instances across a 4x4 chunk grid on the GPU.
+        const int Size = 96;
+        using Renderer? renderer = TryCreateOffscreen(RendererOptions.Default with
+        {
+            Width = Size,
+            Height = Size,
+            MsaaSamples = 1,
+            ToneMapping = ToneMapping.None,
+            Shadows = true,
+            ShadowMapSize = 512,
+            ShadowCascades = 1,
+        });
+        if (renderer is null)
+        {
+            return;
+        }
+
+        using Scene scene = new()
+        {
+            Environment = SceneEnvironment.Default with
+            {
+                Background = new Vector4(0.05f, 0.08f, 0.12f, 1f),
+                AmbientIntensity = 0.25f,
+            },
+        };
+
+        Geometry blade = scene.CreateBoxGeometry(0.18f, 0.8f, 0.18f);
+        Material grassMat = scene.CreateMaterial(MaterialOptions.Pbr(new Vector4(0.2f, 0.78f, 0.22f, 1f), 0f, 0.8f));
+        IReadOnlyList<Node> chunks = scene.AddProceduralInstances(
+            blade,
+            grassMat,
+            ProceduralScatterOptions.Default with
+            {
+                Seed = 777,
+                Count = 2000,
+                AreaMin = new Vector2(-18f, -18f),
+                AreaMax = new Vector2(18f, 18f),
+                Distribution = ScatterDistribution.Clustered,
+                ClusterThreshold = 0.15f,
+                ChunkGridX = 4,
+                ChunkGridZ = 4,
+            },
+            namePrefix: "grass-chunk");
+
+        Assert.InRange(chunks.Count, 1, 16);
+        int totalInstances = chunks.Sum(c => c.InstanceCount);
+        Assert.True(totalInstances >= 1500, $"expected >= 1500 scattered grass instances, got {totalInstances}");
+
+        Node sun = scene.AddLight(Light.Directional(Vector3.One, 2.8f) with { CastShadow = true });
+        sun.Position = new Vector3(12f, 18f, 10f);
+        sun.LookAt(Vector3.Zero);
+
+        Node camera = scene.AddCamera(Camera.Perspective(55f.ToRadians()), new Vector3(0f, 14f, 22f));
+        camera.LookAt(Vector3.Zero);
+
+        renderer.Render(scene, camera);
+        FrameStats stats = renderer.Stats;
+
+        // Thousands of instances drawn in at most 16 chunk draw calls!
+        Assert.True(stats.DrawCalls <= 16, $"expected <= 16 instanced chunk draws, got {stats.DrawCalls}");
+        Assert.True(stats.Triangles >= 1500 * 12, $"expected >= 18000 instanced triangles, got {stats.Triangles}");
+
+        byte[] pixels = renderer.ReadPixels();
+        int greenPixels = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 1] > pixels[i] + 20 && pixels[i + 1] > 40)
+            {
+                greenPixels++;
+            }
+        }
+
+        Assert.True(greenPixels > 500, $"expected visible green grass instances, got {greenPixels} pixels");
     }
 }

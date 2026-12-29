@@ -55,6 +55,7 @@ impl Default for SsaoSettings {
 #[derive(Debug, Clone, Copy)]
 pub struct GBufferItem {
     pub geometry: GeometryId,
+    pub instances: Option<crate::scene::NodeId>,
     pub object_offset: u32,
 }
 
@@ -72,6 +73,7 @@ struct SizedTargets {
 
 pub struct Ssao {
     gbuffer_pipeline: wgpu::RenderPipeline,
+    gbuffer_instanced_pipeline: wgpu::RenderPipeline,
     gbuffer_frame_layout: wgpu::BindGroupLayout,
     gbuffer_frame_bind_group: Option<wgpu::BindGroup>,
     occlusion_pipeline: wgpu::RenderPipeline,
@@ -158,42 +160,54 @@ impl Ssao {
                 bind_group_layouts: &[Some(&gbuffer_frame_layout), Some(object_layout)],
                 immediate_size: 0,
             });
-        let gbuffer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("threenet.pipeline.gbuffer"),
-            layout: Some(&gbuffer_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &gbuffer_shader,
-                entry_point: Some("vs_gbuffer"),
-                buffers: &[Some(Vertex::LAYOUT)],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &gbuffer_shader,
-                entry_point: Some("fs_gbuffer"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: GBUFFER_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                // Double sided: the shader flips back facing normals.
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let make_gbuffer_pipeline = |label, entry, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&gbuffer_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &gbuffer_shader,
+                    entry_point: Some(entry),
+                    buffers,
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &gbuffer_shader,
+                    entry_point: Some("fs_gbuffer"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: GBUFFER_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    // Double sided: the shader flips back facing normals.
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let gbuffer_pipeline = make_gbuffer_pipeline(
+            "threenet.pipeline.gbuffer",
+            "vs_gbuffer",
+            &[Some(Vertex::LAYOUT)],
+        );
+        let gbuffer_instanced_pipeline = make_gbuffer_pipeline(
+            "threenet.pipeline.gbuffer_instanced",
+            "vs_gbuffer_instanced",
+            &[Some(Vertex::LAYOUT), Some(Vertex::INSTANCE_LAYOUT)],
+        );
 
         // ---------------------------------------------------------- occlusion
         let occlusion_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -307,6 +321,7 @@ impl Ssao {
 
         Self {
             gbuffer_pipeline,
+            gbuffer_instanced_pipeline,
             gbuffer_frame_layout,
             gbuffer_frame_bind_group: None,
             occlusion_pipeline,
@@ -574,6 +589,7 @@ impl Ssao {
             });
             pass.set_pipeline(&self.gbuffer_pipeline);
             pass.set_bind_group(0, &*gbuffer_frame_bind_group, &[]);
+            let mut is_instanced = false;
             for item in items {
                 let Some(mesh) = resources.mesh(item.geometry) else {
                     continue;
@@ -581,14 +597,31 @@ impl Ssao {
                 if mesh.topology != Topology::TriangleList {
                     continue;
                 }
+                let instances = item.instances.and_then(|id| resources.instances(id));
+                let want_instanced = instances.is_some();
+                if want_instanced != is_instanced {
+                    pass.set_pipeline(if want_instanced {
+                        &self.gbuffer_instanced_pipeline
+                    } else {
+                        &self.gbuffer_pipeline
+                    });
+                    is_instanced = want_instanced;
+                }
                 pass.set_bind_group(1, object_bind_group, &[item.object_offset]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                let copies = match instances {
+                    Some(gpu) => {
+                        pass.set_vertex_buffer(1, gpu.buffer.slice(..));
+                        gpu.count
+                    }
+                    None => 1,
+                };
                 match &mesh.index_buffer {
                     Some(index_buffer) => {
                         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                        pass.draw_indexed(0..mesh.index_count, 0, 0..copies);
                     }
-                    None => pass.draw(0..mesh.vertex_count, 0..1),
+                    None => pass.draw(0..mesh.vertex_count, 0..copies),
                 }
                 draw_calls += 1;
             }

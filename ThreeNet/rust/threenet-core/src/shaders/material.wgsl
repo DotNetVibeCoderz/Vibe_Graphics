@@ -245,16 +245,20 @@ fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
     let world_position = model * vec4<f32>(displaced_position, 1.0);
     out.world_position = world_position.xyz;
     out.clip_position = frame.view_projection * world_position;
-    // The instance transform is rigid in every use this has, so its upper 3x3
-    // rotates a normal correctly without being inverted and transposed.
+    // Inverse-transpose upper 3x3 for rigid rotation * (possibly non-uniform) scale:
+    // dividing each column by its squared length gives R * diag(1/sx, 1/sy, 1/sz),
+    // keeping normals exact for stretched procedural instances (grass tufts, rocks).
+    let ic0 = instance_model[0].xyz;
+    let ic1 = instance_model[1].xyz;
+    let ic2 = instance_model[2].xyz;
     let normal_matrix = mat3x3<f32>(
-        (object.normal_matrix[0].xyz),
-        (object.normal_matrix[1].xyz),
-        (object.normal_matrix[2].xyz),
+        object.normal_matrix[0].xyz,
+        object.normal_matrix[1].xyz,
+        object.normal_matrix[2].xyz,
     ) * mat3x3<f32>(
-        instance_model[0].xyz,
-        instance_model[1].xyz,
-        instance_model[2].xyz,
+        ic0 / max(dot(ic0, ic0), 1.0e-8),
+        ic1 / max(dot(ic1, ic1), 1.0e-8),
+        ic2 / max(dot(ic2, ic2), 1.0e-8),
     );
     out.world_normal = normalize(normal_matrix * input.normal);
     let tangent = normal_matrix * input.tangent.xyz;
